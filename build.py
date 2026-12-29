@@ -31,9 +31,8 @@ SITE: dict[str, str] = {
     "eyebrow": "Y2K ARCHIVE // SECURITY RESEARCH // EST. 2026",
     "tagline": "✦ THE ARCHIVE IS ONLINE /// PUBLIC DISPATCHES",
     "description": (
-        "A public field notebook of web security research: walkthroughs, "
-        "bypasses, and hard-won notes on XSS, auth, SSRF, injection, cloud, "
-        "and the odd browser escape."
+        "A personal field notebook for security notes, experiments, and the "
+        "things learned along the way — no fluff, just the parts that mattered."
     ),
     "url": "https://cageuser01-svg.github.io/h2blog",
 }
@@ -574,7 +573,7 @@ def section_head(sig: str, title: str, count: str, note: str) -> str:
 # ---------------------------------------------------------------------------
 
 def build_index(posts: list[Post]) -> str:
-    latest = posts[0]
+    latest = posts[0] if posts else None
     topics: dict[str, list[Post]] = {}
     for p in posts:
         topics.setdefault(p.topic_slug, []).append(p)
@@ -607,19 +606,25 @@ def build_index(posts: list[Post]) -> str:
     ticker_items = [
         f'<span><b>{len(posts):02d}</b> DISPATCHES</span>',
         f'<span><b>{len(topics):02d}</b> TOPICS</span>',
-        f'<span><b>{esc(human_date(latest.date).upper())}</b> LATEST</span>',
-        f'<span><b>{esc(latest.topic_label.upper())}</b> NEWEST DROP</span>',
-        f'<span><b>{latest.read_min:02d} MIN</b> READ TIME</span>',
+        '<span><b>ONLINE</b> SYSTEM</span>',
+        '<span><b>CHROME DREAMS</b> EDITION</span>',
     ]
+    if latest:
+        ticker_items.append(f'<span><b>{esc(human_date(latest.date).upper())}</b> LATEST</span>')
     ticker = '<div class="ticker">' + "<i>✦</i>".join(ticker_items) + "</div>"
 
     latest_cards = "".join(
         post_card(p, "index.html", i) for i, p in enumerate(posts[:6], 1)
     )
+    latest_body = (
+        f'<div class="cards-grid post-grid">{latest_cards}</div>'
+        if latest_cards
+        else '<div class="panel-double home-panel"><p class="empty">No dispatches published yet — new writing will appear here.</p></div>'
+    )
     latest_html = (
         "<section id=\"latest\">"
         + section_head("01", "Latest Dispatches", f"{len(posts):02d}", "Newest field notes")
-        + f'<div class="cards-grid post-grid">{latest_cards}</div>'
+        + latest_body
         + "</section>"
     )
 
@@ -632,16 +637,21 @@ def build_index(posts: list[Post]) -> str:
             f'<div class="mod-top"><span class="mod-num">{i:02d}</span><span class="mod-cnt">{len(tposts)} {("post" if len(tposts) == 1 else "posts")}</span></div>'
             f"<h3>{esc(label)}</h3><p>Dispatches tagged {esc(label.lower())} — payloads, bypasses and notes.</p></a>"
         )
+    topics_body = (
+        '<div class="mod-grid">' + "".join(mods) + "</div>"
+        if mods
+        else '<p class="empty">No topics yet — topics appear as posts are published.</p>'
+    )
     bento = (
         '<section class="bento" id="topics" aria-label="Topics">'
         '<aside class="splash-card">'
         f'<img src="{splash_src}" alt="Iridescent purple character with chrome cross">'
         '<div class="splash-vert">IRIDESCENT DROP — 001 / CURSED CHROME</div>'
-        '<div class="splash-cap"><b>Chrome Dreams</b><span>Public Research — Y2K Archive</span></div>'
+        '<div class="splash-cap"><b>Chrome Dreams</b><span>Personal Archive — Y2K</span></div>'
         "</aside>"
         '<div class="modules">'
-        + section_head("02", "Topics", f"{len(topic_rows):02d}", "Browse by vulnerability")
-        + '<div class="mod-grid">' + "".join(mods) + "</div>"
+        + section_head("02", "Topics", f"{len(topic_rows):02d}", "Browse by topic")
+        + topics_body
         + "</div></section>"
     )
 
@@ -649,7 +659,7 @@ def build_index(posts: list[Post]) -> str:
         '<section>'
         + section_head("03", "All Dispatches", f"{len(posts):02d}", "Search & filter")
         + '<div class="panel-double archive-cta">'
-        + '<p class="archive-cta-text">Every writeup in one place, searchable by keyword, vulnerability class, or tag.</p>'
+        + '<p class="archive-cta-text">Every dispatch in one place, searchable by keyword, topic, or tag.</p>'
         + f'<a class="source-link" href="{esc(rel_href("index.html", "archive.html"))}">open archive →</a>'
         + "</div></section>"
     )
@@ -664,12 +674,12 @@ def build_archive(posts: list[Post]) -> str:
         topics[p.topic_slug] = topics.get(p.topic_slug, 0) + 1
     topic_rows = sorted(topics.items(), key=lambda kv: (-kv[1], kv[0]))
 
+    updated_part = f' · updated {esc(human_date(posts[0].date))}' if posts else ''
     header = (
         '<header class="page-header">'
         '<div class="kicker"><span class="dot-green" aria-hidden="true"></span>INDEX // ALL DISPATCHES</div>'
         '<h1 class="page-title">Archive</h1>'
-        f'<p class="page-totals">{len(posts)} dispatches · {len(topics)} topics · '
-        f'updated {esc(human_date(posts[0].date))} · '
+        f'<p class="page-totals">{len(posts)} dispatches · {len(topics)} topics{updated_part} · '
         f'<a class="inline-link" href="{esc(rel_href("archive.html", "index.html"))}">back to home</a></p>'
         "</header>"
     )
@@ -680,6 +690,7 @@ def build_archive(posts: list[Post]) -> str:
             f'<button class="filter-chip" type="button" data-filter="{esc(tslug)}">{esc(vuln_label(tslug))} <span class="chip-count">{count}</span></button>'
         )
     cards = "".join(post_card(p, "archive.html", i) for i, p in enumerate(posts, 1))
+    empty_hidden = ' style="display:none"' if cards else ""
 
     content = (
         '<section class="archive-section">'
@@ -688,7 +699,7 @@ def build_archive(posts: list[Post]) -> str:
         "</div>"
         f'<div class="chips" id="topic-chips">{"".join(chips)}</div>'
         f'<div class="cards-grid post-grid" id="post-grid">{cards}</div>'
-        '<p class="empty" id="empty-state" style="display:none">No dispatches match that filter.</p>'
+        f'<p class="empty" id="empty-state"{empty_hidden}>{"No dispatches match that filter." if cards else "No dispatches published yet."}</p>'
         "</section>"
     )
 
@@ -835,7 +846,7 @@ def build_about(posts: list[Post]) -> str:
         '<header class="page-header">'
         '<div class="kicker"><span class="dot-green" aria-hidden="true"></span>ABOUT // THE ARCHIVE</div>'
         '<h1 class="page-title">About</h1>'
-        f'<p class="page-totals">{len(posts)} public dispatches · Chrome Dreams edition · '
+        f'<p class="page-totals">{len(posts)} dispatches · Chrome Dreams edition · '
         f'<a class="inline-link" href="{esc(rel_href("about.html", "index.html"))}">back to home</a></p>'
         "</header>"
     )
@@ -844,17 +855,17 @@ def build_about(posts: list[Post]) -> str:
         '<aside class="panel-double reading-rail about-rail">'
         f'<div class="about-art"><img src="{emblem_src}" alt="Chrome emblem"></div>'
         '<div class="panel-kicker">SIGNAL</div>'
-        '<p class="about-rail-text">Public security research, written up as short field notes with real requests and payloads kept verbatim.</p>'
+        '<p class="about-rail-text">A personal blog for notes, experiments, and things learned along the way.</p>'
         '<div class="rail-divider"></div>'
         f'<a class="inline-link" href="{esc(rel_href("about.html", "archive.html"))}">browse the archive</a>'
         "</aside>"
         '<div class="reading-main">'
         '<section class="panel-double about-panel">'
         '<div class="panel-kicker">WHAT THIS IS</div>'
-        f'<h2 class="about-heading">Field notes from the hunt.</h2>'
+        f'<h2 class="about-heading">Field notes, kept clean.</h2>'
         f'<div class="hunt-content"><p>{esc(SITE["description"])}</p>'
-        '<p>Every post is a distilled summary of a public writeup: the objective, the requests and payloads that mattered, why it worked, and how to fix it. Sources are linked from each dispatch.</p>'
-        '<p>No targets, secrets, or user data from private engagements are published here. If you spot an error, the original source is always one click away.</p></div>'
+        '<p>Nothing is published here yet. New entries will appear as they are written — notes, experiments, and things worth remembering.</p>'
+        '<p>No targets, secrets, or private data are published here.</p></div>'
         "</section>"
         '<section class="panel-double about-panel">'
         '<div class="panel-kicker">COLOPHON</div>'
@@ -917,9 +928,6 @@ def main() -> int:
         print("error: posts/ directory not found", file=sys.stderr)
         return 1
     posts = load_posts()
-    if not posts:
-        print("error: no posts found in posts/", file=sys.stderr)
-        return 1
 
     written = 0
     (ROOT / "index.html").write_text(build_index(posts), encoding="utf-8")

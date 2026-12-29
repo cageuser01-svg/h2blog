@@ -4,6 +4,8 @@ A static blog in the **Chrome Dreams** (Y2K neon chrome) style. Markdown in, sta
 
 Live at: https://cageuser01-svg.github.io/h2blog/
 
+The blog ships empty on purpose — no reports or writeups are included. Add your own posts under `posts/`.
+
 ## Structure
 
 ```
