@@ -2,6 +2,8 @@
 
 Personal site of **Hamid Reza Anami (H2)** — security research, CTF writeups, and a little bit of grass. Minimal pure-black theme, zero frameworks, static HTML generated with the Python standard library.
 
+Small extras: flip-text route links with underline draw, logo fire particles that linger after hover, smooth page transitions, article reading progress + copy-code buttons, a pixel-art Dog on `/grass` (click for hearts, a random bark, and proof of Dog), social icon tooltips, a custom 404 page, and two secrets: type `h2` anywhere or click the X icon twice.
+
 Live at: https://cageuser01-svg.github.io/h2blog/
 
 ## Routes
@@ -29,11 +31,13 @@ blog/
     fonts/            # self-hosted Inter variable fonts
     logos/            # GitHub / X / Gmail SVG icons
     vendor/           # highlight.js (code highlighting)
+    site.js           # page transitions, dog click effects, copy buttons, easter eggs
     favicon.svg
   index.html          # generated: home
   blog/index.html     # generated: /blog/ listing
   ctf-writeups/       # generated: /ctf-writeups/ listing + post pages
   grass/index.html    # generated: /grass/
+  404.html            # generated: custom not-found page
   feed.xml            # generated: RSS feed
   .nojekyll           # tells GitHub Pages to serve files as-is
 ```

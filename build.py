@@ -40,6 +40,9 @@ SITE: dict[str, str] = {
     "description": "Hamid Reza Anami (H2) — security researcher.",
 }
 
+SITE_BASE = urlparse(SITE["url"]).path.rstrip("/")
+ASSET_BASE = SITE_BASE + "/"
+
 SECTIONS: list["Section"] = []
 
 
@@ -543,10 +546,21 @@ def load_section_posts(section: Section) -> list[Post]:
 # Shared HTML pieces
 # ---------------------------------------------------------------------------
 
-def page_head(title: str, description: str, page_rel: str, canonical_rel: str = "") -> str:
-    css = esc(rel_href(page_rel, "theme.css"))
-    font = esc(rel_href(page_rel, "assets/fonts/InterVariable.woff2"))
-    favicon = esc(rel_href(page_rel, "assets/favicon.svg"))
+def page_head(
+    title: str,
+    description: str,
+    page_rel: str,
+    canonical_rel: str = "",
+    asset_base: str | None = None,
+) -> str:
+    if asset_base is not None:
+        css = esc(asset_base + "theme.css")
+        font = esc(asset_base + "assets/fonts/InterVariable.woff2")
+        favicon = esc(asset_base + "assets/favicon.svg")
+    else:
+        css = esc(rel_href(page_rel, "theme.css"))
+        font = esc(rel_href(page_rel, "assets/fonts/InterVariable.woff2"))
+        favicon = esc(rel_href(page_rel, "assets/favicon.svg"))
     canonical = f"{SITE['url']}/{canonical_rel}" if canonical_rel else f"{SITE['url']}/"
     return f"""<!DOCTYPE html>
 <html lang="en">
@@ -619,16 +633,18 @@ def logo_reveal(
 def social_links_html(page_rel: str) -> str:
     github = (
         f'<a target="_blank" rel="noopener noreferrer" aria-label="GitHub profile" '
-        f'class="logo-interaction social-logo-link" href="{esc(SITE["github"])}">'
+        f'data-tooltip="GitHub" class="logo-interaction social-logo-link" '
+        f'href="{esc(SITE["github"])}">'
         f'{logo_reveal(page_rel, "GitHub", "assets/logos/github.svg", "#758CA3")}</a>'
     )
     x = (
         f'<a target="_blank" rel="noopener noreferrer" aria-label="X profile" '
-        f'class="logo-interaction social-logo-link" href="{esc(SITE["x"])}">'
+        f'data-tooltip="X" data-x-trigger="true" class="logo-interaction social-logo-link" '
+        f'href="{esc(SITE["x"])}">'
         f'{logo_reveal(page_rel, "X", "assets/logos/x.svg", "#FFFFFF")}</a>'
     )
     email = (
-        f'<a aria-label="Email Hamid" class="logo-interaction social-logo-link" '
+        f'<a aria-label="Email Hamid" data-tooltip="Email" class="logo-interaction social-logo-link" '
         f'href="mailto:{esc(SITE["email"])}">'
         f'{logo_reveal(page_rel, "Email", "assets/logos/gmail.svg", "#ffffff", ["#EA4335", "#4285F4", "#FBBC04", "#34A853"])}</a>'
     )
@@ -682,6 +698,14 @@ DOG_SVG = """\
 </svg>"""
 
 
+def dog_button_html() -> str:
+    return (
+        '<button type="button" class="dog-trigger" aria-label="Pet Dog">'
+        f"{DOG_SVG}"
+        "</button>"
+    )
+
+
 # ---------------------------------------------------------------------------
 # Pages
 # ---------------------------------------------------------------------------
@@ -691,9 +715,10 @@ def build_home() -> str:
     blog_href = rel_dir(page_rel, "blog")
     ctf_href = rel_dir(page_rel, "ctf-writeups")
     grass_href = rel_dir(page_rel, "grass")
+    site_js = esc(rel_href(page_rel, "assets/site.js"))
     x_inline = (
         f'<a target="_blank" rel="noopener noreferrer" aria-label="X" '
-        f'class="logo-interaction" href="{esc(SITE["x"])}">'
+        f'data-x-trigger="true" class="logo-interaction" href="{esc(SITE["x"])}">'
         f'{logo_reveal(page_rel, "X", "assets/logos/x.svg", "#FFFFFF", inline=True)}</a>'
     )
     head = page_head("H2", SITE["description"], page_rel)
@@ -712,6 +737,7 @@ def build_home() -> str:
 </div>
 </div>
 </main>
+<script src="{site_js}" defer></script>
 </body>
 </html>
 """
@@ -719,6 +745,7 @@ def build_home() -> str:
 
 def build_grass() -> str:
     page_rel = "grass/index.html"
+    site_js = esc(rel_href(page_rel, "assets/site.js"))
     head = page_head(
         "Grass",
         "What I do away from the keyboard.",
@@ -727,10 +754,7 @@ def build_grass() -> str:
     )
     dog = (
         '<span class="dog-name">'
-        '<button type="button" class="dog-trigger" aria-label="Pet Dog" '
-        'onclick="window.alert(\'proof of Dog\')">'
-        f"{DOG_SVG}"
-        "</button>Dog</span>"
+        f"{dog_button_html()}Dog</span>"
     )
     return head + f"""<main class="site-main">
 <div class="center-page">
@@ -747,6 +771,7 @@ def build_grass() -> str:
 </div>
 </div>
 </main>
+<script src="{site_js}" defer></script>
 </body>
 </html>
 """
@@ -754,6 +779,7 @@ def build_grass() -> str:
 
 def build_listing(section: Section, posts: list[Post]) -> str:
     page_rel = f"{section.route}/index.html"
+    site_js = esc(rel_href(page_rel, "assets/site.js"))
     head = page_head(
         section.label,
         section.description,
@@ -805,36 +831,10 @@ def build_listing(section: Section, posts: list[Post]) -> str:
 </div>
 </div>
 </main>
+<script src="{site_js}" defer></script>
 </body>
 </html>
 """
-
-
-ARTICLE_SCRIPT = """<script>
-document.addEventListener('DOMContentLoaded', function () {
-  if (window.hljs) {
-    document.querySelectorAll('article pre code').forEach(function (el) {
-      hljs.highlightElement(el);
-    });
-  }
-  document.querySelectorAll('.heading-copy-button').forEach(function (btn) {
-    btn.addEventListener('click', function () {
-      var id = btn.getAttribute('data-anchor');
-      var url = location.href.split('#')[0] + '#' + id;
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(url).catch(function () {});
-      }
-      btn.classList.add('copied');
-      var status = btn.querySelector('[role="status"]');
-      if (status) status.textContent = 'Copied link';
-      window.setTimeout(function () {
-        btn.classList.remove('copied');
-        if (status) status.textContent = '';
-      }, 1500);
-    });
-  });
-});
-</script>"""
 
 
 def build_article(section: Section, post: Post) -> str:
@@ -842,7 +842,9 @@ def build_article(section: Section, post: Post) -> str:
     canonical_rel = f"{section.route}/{post.slug}/"
     head = page_head(post.title, post.description, page_rel, canonical_rel=canonical_rel)
     hljs_src = esc(rel_href(page_rel, "assets/vendor/highlight.min.js"))
-    return head + f"""<main class="site-main">
+    site_js = esc(rel_href(page_rel, "assets/site.js"))
+    return head + f"""<div class="reading-progress" aria-hidden="true"><div class="reading-progress-bar"></div></div>
+<main class="site-main">
 <div class="article-outer">
 <div class="article-shell">
 <div data-article-page="true" class="article-page-wrap">
@@ -863,7 +865,34 @@ def build_article(section: Section, post: Post) -> str:
 </div>
 </main>
 <script src="{hljs_src}" defer></script>
-{ARTICLE_SCRIPT}
+<script src="{site_js}" defer></script>
+</body>
+</html>
+"""
+
+
+def build_404() -> str:
+    page_rel = "404.html"
+    head = page_head(
+        "404",
+        "Page not found.",
+        page_rel,
+        asset_base=ASSET_BASE,
+    )
+    site_js = esc(ASSET_BASE + "assets/site.js")
+    dog = f'<span class="dog-name">{dog_button_html()}Dog</span>'
+    return head + f"""<main class="site-main">
+<div class="home-page" data-home-page="true">
+<div class="home-wrap">
+<div class="home-prose">
+<h1 class="line-slide-in line-delay-1 home-name">404</h1>
+<p class="line-slide-in line-delay-3">This page wandered off.</p>
+<p class="line-slide-in line-delay-4">Maybe {dog} buried it. Try {flip_link(esc(ASSET_BASE + "blog/"), "/blog")} or {flip_link(esc(ASSET_BASE + "ctf-writeups/"), "/ctf-writeups")}, or head {flip_link(esc(ASSET_BASE), "home")}.</p>
+</div>
+</div>
+</div>
+</main>
+<script src="{site_js}" defer></script>
 </body>
 </html>
 """
@@ -923,6 +952,7 @@ def main() -> int:
     (ROOT / "index.html").write_text(build_home(), encoding="utf-8")
     (ROOT / "grass").mkdir(exist_ok=True)
     (ROOT / "grass" / "index.html").write_text(build_grass(), encoding="utf-8")
+    (ROOT / "404.html").write_text(build_404(), encoding="utf-8")
 
     for section in SECTIONS:
         posts = posts_by_section[section.key]
