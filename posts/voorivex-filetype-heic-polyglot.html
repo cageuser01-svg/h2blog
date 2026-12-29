@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Never More — The Usual Suspect: Type Confusion in Twelve Bytes</title>
+<meta name="description" content="A public field notebook of web security research: walkthroughs, bypasses, and hard-won notes on XSS, auth, SSRF, injection, cloud, and the odd browser escape.">
+<link rel="stylesheet" href="../theme.css">
+</head>
+<body class="section-post" id="top">
+<header class="topbar">
+<div class="topbar-inner">
+<a class="brand" href="../index.html"><span class="brand-orb"><img src="../assets/chrome/emblem.jpg" alt=""></span><span class="brand-text"><span class="brand-name">nevermore</span><span class="brand-sub">Security Research / Field Notes</span></span></a>
+<nav class="nav-pills" aria-label="Blog sections"><a class="nav-pill" href="../index.html">Home</a><a class="nav-pill" href="../archive.html">Archive</a><a class="nav-pill" href="../about.html">About</a></nav>
+<div class="top-right"><span class="top-pill">19 posts · 12 topics</span><span class="rank-orb" aria-hidden="true">S</span></div>
+</div>
+</header>
+<aside class="dock" aria-label="Quick navigation"><a class="dock-link" href="../index.html"><b>HM</b><span>HOME</span></a><a class="dock-link" href="../archive.html"><b>AR</b><span>ARCH</span></a><a class="dock-link" href="../about.html"><b>AB</b><span>ABOUT</span></a><span class="dock-line" aria-hidden="true"></span><a class="dock-link" href="#top" aria-label="Back to top"><b>✦</b><span>TOP</span></a></aside>
+<main class="page">
+<header class="page-header"><div class="kicker"><span class="dot-green" aria-hidden="true"></span>DISPATCH // FILE UPLOAD</div><h1 class="page-title">The Usual Suspect: Type Confusion in Twelve Bytes</h1><p class="page-totals">Dec 29, 2026 · File Upload · 1 min read · <a class="inline-link" href="../index.html">back to home</a></p></header>
+<div class="reading-layout"><aside class="panel-double reading-rail"><div class="panel-kicker">DISPATCH DETAILS</div><dl class="meta-list"><div class="meta-row"><dt>Date</dt><dd>Dec 29, 2026</dd></div><div class="meta-row"><dt>Topic</dt><dd>File Upload</dd></div><div class="meta-row"><dt>Tags</dt><dd>#file-upload, #polyglot, #file-type, #heic, #image, #content-type, #type-confusion</dd></div><div class="meta-row"><dt>Source</dt><dd><a class="inline-link" href="https://blog.voorivex.team/usual-suspect-type-confusion-in-twelve-bytes" target="_blank" rel="noopener noreferrer">blog.voorivex.team ↗</a></dd></div><div class="meta-row"><dt>Length</dt><dd>170 words · 1 min</dd></div></dl><div class="rail-divider"></div><a class="inline-link" href="../archive.html">back to archive</a></aside><div class="reading-main"><article class="panel-double note-panel post-panel"><div class="hunt-content"><p>Precondition: Node upload gate calls <code class="inline-code" dir="ltr">file-type</code> (<code class="inline-code" dir="ltr">fromBuffer</code>) and download serves <code class="inline-code" dir="ltr">Content-Type</code> from attacker-chosen filename extension. <code class="inline-code" dir="ltr">file-type</code> HEIC detection checks <code class="inline-code" dir="ltr">ftyp</code> at offset 4, byte 8 <code class="inline-code" dir="ltr">&amp; 0x60 != 0</code>, and brand bytes 8-11 (<code class="inline-code" dir="ltr">heic</code>, <code class="inline-code" dir="ltr">heix</code>, <code class="inline-code" dir="ltr">mif1</code>, <code class="inline-code" dir="ltr">avif</code>); it never reads box-size bytes 0-3. Overwrite bytes 0-3 with target-grammar opener: <code class="inline-code" dir="ltr">/*</code> for JS/CSS comment, <code class="inline-code" dir="ltr">&lt;!--</code> for HTML comment, <code class="inline-code" dir="ltr">&quot;</code> + filler for JSON string; keep bytes 4-11 valid and append payload. Generator head: <code class="inline-code" dir="ltr">b&quot;/*--&quot; + b&quot;ftyp&quot; + b&quot;heic&quot; + b&quot;\x00\x00\x00\x00&quot; + b&quot;heicmif1&quot;</code> then close with <code class="inline-code" dir="ltr">b&quot;*/\n&quot;</code> + payload. Proof: <code class="inline-code" dir="ltr">file-type.fromBuffer</code> returns <code class="inline-code" dir="ltr">{ext:&#x27;heic&#x27;, mime:&#x27;image/heic&#x27;}</code> while <code class="inline-code" dir="ltr">node --check poly.heic.js</code> passes. Three-checkpoint mismatch: presigned upload policy checks declared <code class="inline-code" dir="ltr">image/*</code>; server sniff says <code class="inline-code" dir="ltr">image/heic</code>; download derives <code class="inline-code" dir="ltr">Content-Type</code> from filename extension (<code class="inline-code" dir="ltr">.js</code>, <code class="inline-code" dir="ltr">.html</code>, <code class="inline-code" dir="ltr">.json</code>, <code class="inline-code" dir="ltr">.css</code>, <code class="inline-code" dir="ltr">.svg</code>). Same bytes served under chosen extension become stored XSS/script/JSON; <code class="inline-code" dir="ltr">.js</code> can target a service worker. Fix re-encode uploaded images, persist byte-verified MIME, serve exactly that MIME with <code class="inline-code" dir="ltr">nosniff</code>, never trust attacker extension.</p></div></article><div class="pager"><a class="pager-link" href="voorivex-js-overload-confusion.html"><span>← newer</span><b>JavaScript Functions Overload Confusion</b></a><a class="pager-link" href="voorivex-exe-reverse-ai-cswsh.html"><span>older →</span><b>My First RCE by Reverse Engineering an EXE File With the Help of AI</b></a></div></div></div>
+</main>
+<footer class="site-footer">
+<div class="footer-inner">
+<div class="panel-double footer-panel">
+<div class="footer-top">
+<span class="footer-note"><span class="dot-green" aria-hidden="true"></span>Built from Markdown · No trackers · Static on GitHub Pages</span>
+<nav class="footer-nav" aria-label="Footer sections"><a class="footer-link" href="../index.html">Home</a><a class="footer-link" href="../archive.html">Archive</a><a class="footer-link" href="../about.html">About</a></nav>
+</div>
+</div>
+</div>
+</footer>
+</body>
+</html>
