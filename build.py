@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
-"""Static blog generator — Never More / Chrome Dreams style.
+"""Static site generator for H2 — minimalist black & white theme.
 
-Usage:
+Routes generated:
+    /                    home
+    /blog/               security research articles (posts/*.md)
+    /ctf-writeups/       CTF writeups (ctf-writeups/*.md)
+    /grass/              personal page
+    /<section>/<slug>/   individual articles
+
+Run:
     python3 build.py
-
-Content lives in posts/*.md with YAML-like frontmatter. Running build.py
-generates index.html, archive.html, about.html and posts/<slug>.html plus a
-minimal RSS feed. No third-party dependencies, no JavaScript frameworks.
 """
 from __future__ import annotations
 
@@ -14,6 +17,7 @@ import html
 import json
 import os
 import re
+import shutil
 import sys
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -23,48 +27,78 @@ from urllib.parse import urlparse
 
 ROOT = Path(__file__).resolve().parent
 POSTS_DIR = ROOT / "posts"
+CTF_DIR = ROOT / "ctf-writeups"
 
 SITE: dict[str, str] = {
-    "name": "Never More",
-    "slug": "nevermore",
-    "sub": "Security Research / Field Notes",
-    "eyebrow": "Y2K ARCHIVE // SECURITY RESEARCH // EST. 2026",
-    "tagline": "✦ THE ARCHIVE IS ONLINE /// PUBLIC DISPATCHES",
-    "description": (
-        "A personal field notebook for security notes, experiments, and the "
-        "things learned along the way — no fluff, just the parts that mattered."
-    ),
+    "name": "H2",
+    "author": "Hamid Reza Anami",
+    "nickname": "H2",
+    "email": "cageuser01@gmail.com",
+    "github": "https://github.com/cageuser01-svg",
+    "x": "https://x.com/l1unter",
     "url": "https://cageuser01-svg.github.io/h2blog",
+    "description": "Hamid Reza Anami (H2) — security researcher.",
 }
 
-VULN_LABELS = {
-    "rce": "RCE",
-    "xss": "XSS",
-    "auth": "Auth",
-    "csrf": "CSRF",
-    "idor": "IDOR",
-    "ssrf": "SSRF",
-    "sqli": "SQLi",
-    "xxe": "XXE",
-    "graphql": "GraphQL",
-    "cloud-iam": "Cloud IAM",
-    "browser-exploitation": "Browser Exploitation",
-    "info-disclosure": "Info Disclosure",
-    "file-upload": "File Upload",
-    "php-security": "PHP Security",
-    "ai-authz": "AI Authz",
-    "fuzzing": "Fuzzing",
-    "recon": "Recon",
-    "path-traversal": "Path Traversal",
-    "open-redirect": "Open Redirect",
-    "deser": "Deserialization",
-    "request-smuggling": "Request Smuggling",
-    "cache-poisoning": "Cache Poisoning",
-    "subdomain-takeover": "Subdomain Takeover",
-    "mass-assignment": "Mass Assignment",
-    "race-conditions": "Race Conditions",
-    "access-control": "Access Control",
-}
+SECTIONS: list["Section"] = []
+
+
+@dataclass
+class Section:
+    key: str
+    route: str
+    directory: Path
+    label: str
+    description: str
+    back_label: str
+
+
+def _make_sections() -> list[Section]:
+    return [
+        Section(
+            key="blog",
+            route="blog",
+            directory=POSTS_DIR,
+            label="Blog",
+            description="Security research, deep dives, and things I learn along the way.",
+            back_label="blog",
+        ),
+        Section(
+            key="ctf",
+            route="ctf-writeups",
+            directory=CTF_DIR,
+            label="CTF Writeups",
+            description="CTF writeups and solved challenges.",
+            back_label="ctf-writeups",
+        ),
+    ]
+
+
+SECTIONS.extend(_make_sections())
+
+LINK_ICON = (
+    '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" '
+    'fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" '
+    'stroke-linejoin="round" class="icon-link" aria-hidden="true">'
+    '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path>'
+    '<path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path>'
+    "</svg>"
+)
+CHECK_ICON = (
+    '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" '
+    'fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" '
+    'stroke-linejoin="round" class="icon-check" aria-hidden="true">'
+    '<path d="M20 6 9 17l-5-5"></path>'
+    "</svg>"
+)
+ARROW_LEFT = (
+    '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" '
+    'fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" '
+    'stroke-linejoin="round" class="back-icon" aria-hidden="true">'
+    '<path d="m12 19-7-7 7-7"></path>'
+    '<path d="M19 12H5"></path>'
+    "</svg>"
+)
 
 
 # ---------------------------------------------------------------------------
@@ -85,6 +119,14 @@ def rel_href(from_page_rel: str, to_rel: str) -> str:
     return os.path.relpath(target, (ROOT / from_page_rel).resolve().parent).replace(os.sep, "/")
 
 
+def rel_dir(from_page_rel: str, dir_rel: str) -> str:
+    target = (ROOT / dir_rel).resolve()
+    rel = os.path.relpath(target, (ROOT / from_page_rel).resolve().parent).replace(os.sep, "/")
+    if not rel.endswith("/"):
+        rel += "/"
+    return rel
+
+
 def read_text(path: Path) -> str:
     return path.read_text(encoding="utf-8-sig")
 
@@ -103,35 +145,20 @@ def safe_url(url: str) -> str | None:
     return u
 
 
-def vuln_label(vuln: str) -> str:
-    key = slugify(vuln)
-    if key in VULN_LABELS:
-        return VULN_LABELS[key]
-    if not vuln:
-        return "Notes"
-    return " ".join(w.upper() if len(w) <= 3 else w.capitalize() for w in key.split("-"))
-
-
-def domain_from_source(source: str) -> str:
-    m = re.search(r"https?://[^\s)\"']+", source or "")
-    if not m:
-        return source or "Source"
-    host = (urlparse(m.group(0)).hostname or "").lower()
-    if host.startswith("www."):
-        host = host[4:]
-    return host or source
-
-
 def human_date(iso: str) -> str:
     try:
         dt = datetime.strptime(iso[:10], "%Y-%m-%d")
-        return dt.strftime("%b %d, %Y").replace(" 0", " ")
+        return f"{dt.strftime('%B')} {dt.day}, {dt.year}"
     except Exception:
         return iso
 
 
+def xml_escape(value: Any) -> str:
+    return html.escape("" if value is None else str(value), quote=True)
+
+
 # ---------------------------------------------------------------------------
-# Frontmatter + Markdown
+# Frontmatter
 # ---------------------------------------------------------------------------
 
 def _parse_scalar(value: str) -> Any:
@@ -188,15 +215,26 @@ def parse_frontmatter(text: str) -> tuple[dict[str, Any], str]:
         if m:
             key = m.group(1)
             value = m.group(2)
-            meta[key] = [] if value.strip() == "" and key in {"tags", "skills", "references"} else _parse_scalar(value)
+            meta[key] = [] if value.strip() == "" and key in {"tags", "references"} else _parse_scalar(value)
         elif key is not None and isinstance(meta.get(key), str):
             meta[key] = (meta[key] + " " + line.strip()).strip()
     body = "\n".join(lines[end + 1:]).lstrip("\n")
     return meta, body
 
 
-INLINE_RE = re.compile(r"`([^`]+)`|\*\*(.+?)\*\*|\[([^\]]+)\]\(([^)]+)\)")
+# ---------------------------------------------------------------------------
+# Markdown
+# ---------------------------------------------------------------------------
+
+INLINE_RE = re.compile(
+    r"`([^`]+)`"
+    r"|\*\*(.+?)\*\*"
+    r"|\*([^\s*](?:[^*\n]*[^\s*])?)\*"
+    r"|(?<![A-Za-z0-9_])_([^_\n]+?)_(?![A-Za-z0-9_])"
+    r"|\[([^\]]+)\]\(([^)\s]+)(?:\s+\"([^\"]*)\")?\)"
+)
 LIST_ITEM_RE = re.compile(r"^([ \t]*)([-*+]|\d+[.)])\s+(.*)$")
+IMAGE_LINE_RE = re.compile(r'^!\[([^\]]*)\]\((\S+?)(?:\s+"([^"]*)")?\)\s*$')
 
 
 def render_inline(raw: str) -> str:
@@ -208,12 +246,16 @@ def render_inline(raw: str) -> str:
             out.append(f'<code class="inline-code" dir="ltr">{esc(m.group(1))}</code>')
         elif m.group(2) is not None:
             out.append(f"<strong>{render_inline(m.group(2))}</strong>")
+        elif m.group(3) is not None:
+            out.append(f"<em>{render_inline(m.group(3))}</em>")
+        elif m.group(4) is not None:
+            out.append(f"<em>{render_inline(m.group(4))}</em>")
         else:
-            text, url = m.group(3), m.group(4)
+            text, url = m.group(5), m.group(6)
             safe = safe_url(url)
             if safe:
                 external = ' target="_blank" rel="noopener noreferrer"' if re.match(r"^https?://", safe, re.I) else ""
-                out.append(f'<a href="{esc(safe)}"{external}>{render_inline(text)}</a>')
+                out.append(f'<a class="article-link" href="{esc(safe)}"{external}>{render_inline(text)}</a>')
             else:
                 out.append(esc(m.group(0)))
         pos = m.end()
@@ -249,16 +291,17 @@ def render_markdown(text: str) -> tuple[str, list[tuple[int, str, str]]]:
     lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
     out: list[str] = []
     headings: list[tuple[int, str, str]] = []
+    used_ids: set[str] = set()
     i = 0
     n = len(lines)
-    heading_no = 0
 
     while i < n:
         line = lines[i]
         stripped = line.strip()
 
-        fence = re.match(r"^\s*```(.*)$", line)
+        fence = re.match(r"^\s*```\s*([A-Za-z0-9_+#.-]*)\s*$", line)
         if fence:
+            lang = fence.group(1).strip().lower()
             code_lines: list[str] = []
             i += 1
             while i < n and not re.match(r"^\s*```\s*$", lines[i]):
@@ -266,7 +309,11 @@ def render_markdown(text: str) -> tuple[str, list[tuple[int, str, str]]]:
                 i += 1
             if i < n:
                 i += 1
-            out.append(f'<pre dir="ltr"><code>{esc(chr(10).join(code_lines))}</code></pre>')
+            code = "\n".join(code_lines)
+            if code_lines:
+                code += "\n"
+            lang_attr = f' class="language-{esc(lang)}"' if lang else ""
+            out.append(f"<pre><code{lang_attr}>{esc(code)}</code></pre>")
             continue
 
         if not stripped:
@@ -278,17 +325,58 @@ def render_markdown(text: str) -> tuple[str, list[tuple[int, str, str]]]:
             i += 1
             continue
 
+        img = IMAGE_LINE_RE.match(stripped)
+        if img:
+            src = safe_url(img.group(2))
+            alt = img.group(1)
+            caption = (img.group(3) or "").strip()
+            i += 1
+            if not src:
+                out.append(f"<p>{esc(stripped)}</p>")
+                continue
+            if caption:
+                is_gif = src.split("?")[0].lower().endswith(".gif")
+                img_tag = (
+                    f'<img src="{esc(src)}" alt="{esc(alt)}" loading="lazy" '
+                    f'decoding="async" class="w-full h-auto image-caption">'
+                )
+                media = f'<div class="article-gif-frame">{img_tag}</div>' if is_gif else img_tag
+                out.append(
+                    f'<figure class="article-figure">{media}'
+                    f"<figcaption>{render_inline(caption)}</figcaption></figure>"
+                )
+            else:
+                out.append(
+                    f'<p><img src="{esc(src)}" alt="{esc(alt)}" loading="lazy" decoding="async"></p>'
+                )
+            continue
+
         h = re.match(r"^(#{1,6})\s+(.*)$", line)
         if h:
             level = len(h.group(1))
             content = h.group(2).strip()
             if level == 1:
                 level = 2
-            level = min(level, 6)
-            heading_no += 1
-            hid = f"sec-{heading_no}"
-            headings.append((level, content, hid))
-            out.append(f'<h{level} id="{hid}">{render_inline(content)}</h{level}>')
+            level = min(max(level, 2), 6)
+            mdx_level = level - 1
+            plain = strip_markdown(content)
+            base = slugify(plain, fallback="section")
+            hid = base
+            suffix = 2
+            while hid in used_ids:
+                hid = f"{base}-{suffix}"
+                suffix += 1
+            used_ids.add(hid)
+            headings.append((level, plain, hid))
+            out.append(
+                f'<h{level} class="mdx-heading mdx-heading-level-{mdx_level}" id="{esc(hid)}">'
+                f'<button type="button" class="heading-copy-button" '
+                f'aria-label="Copy link to this section" data-anchor="{esc(hid)}">'
+                f'<span class="heading-icon" aria-hidden="true">{LINK_ICON}{CHECK_ICON}</span>'
+                f"{render_inline(content)}"
+                f'<span class="sr-only" role="status" aria-live="polite"></span>'
+                f"</button></h{level}>"
+            )
             i += 1
             continue
 
@@ -331,6 +419,7 @@ def render_markdown(text: str) -> tuple[str, list[tuple[int, str, str]]]:
                 or re.match(r"^\s*[-*+]\s+", cur)
                 or re.match(r"^\s*\d+[.)]\s+", cur)
                 or re.match(r"^\s*(-{3,}|\*{3,}|_{3,})\s*$", cur)
+                or IMAGE_LINE_RE.match(cur.strip())
             ):
                 break
             para.append(cur.strip())
@@ -362,45 +451,37 @@ def excerpt_from(body: str, limit: int = 210) -> str:
 
 
 # ---------------------------------------------------------------------------
-# Post model
+# Content model
 # ---------------------------------------------------------------------------
 
 @dataclass
 class Post:
+    section_key: str
     slug: str
     title: str
     date: str
-    vuln: str
+    description: str
     tags: list[str]
-    source: str
-    source_url: str
-    source_label: str
     body: str
     body_html: str
     headings: list[tuple[int, str, str]] = field(default_factory=list)
     excerpt: str = ""
     words: int = 0
 
-    @property
-    def href(self) -> str:
-        return f"posts/{self.slug}.html"
 
-    @property
-    def topic_slug(self) -> str:
-        return slugify(self.vuln or "notes")
-
-    @property
-    def topic_label(self) -> str:
-        return vuln_label(self.vuln)
-
-    @property
-    def read_min(self) -> int:
-        return max(1, round(self.words / 200))
+def section_by_key(key: str) -> Section:
+    for section in SECTIONS:
+        if section.key == key:
+            return section
+    raise KeyError(key)
 
 
-def load_posts() -> list[Post]:
+def load_section_posts(section: Section) -> list[Post]:
     posts: list[Post] = []
-    for path in sorted(POSTS_DIR.glob("*.md")):
+    if not section.directory.exists():
+        return posts
+    seen_slugs: set[str] = set()
+    for path in sorted(section.directory.glob("*.md")):
         if path.name.startswith("."):
             continue
         meta, body = parse_frontmatter(read_text(path))
@@ -418,502 +499,400 @@ def load_posts() -> list[Post]:
         date = str(meta.get("date") or "")
         if not date:
             date = datetime.fromtimestamp(path.stat().st_mtime, tz=timezone.utc).strftime("%Y-%m-%d")
-        vuln = str(meta.get("vuln") or "notes").strip()
-        raw_tags = meta.get("tags") or []
-        if isinstance(raw_tags, str):
-            raw_tags = [raw_tags]
-        tags: list[str] = []
-        for t in [*raw_tags, vuln]:
-            t = str(t).strip()
-            if t and t not in tags:
-                tags.append(t)
-        source = str(meta.get("source") or "").strip()
-        urls = re.findall(r"https?://[^\s)\"']+", source)
-        source_url = urls[0].rstrip(".,;") if urls else ""
-        if source_url.lower().endswith(".html") is False and source.count("http") > 1:
-            # Some sources list multiple URLs; keep the first as canonical.
-            pass
+        m_date = re.match(r"^(\d{4}-\d{2}-\d{2})", date.strip())
+        date = m_date.group(1) if m_date else date.strip()
+
+        slug = slugify(str(meta.get("slug") or path.stem), fallback="post")
+        while slug in seen_slugs:
+            slug += "-2"
+        seen_slugs.add(slug)
+
+        tags_raw = meta.get("tags") or []
+        if isinstance(tags_raw, str):
+            tags = [tags_raw] if tags_raw else []
+        elif isinstance(tags_raw, list):
+            tags = [str(t) for t in tags_raw if str(t).strip()]
+        else:
+            tags = []
+
         body_html, headings = render_markdown(body)
+        words = len(strip_markdown(body).split())
+        description = str(meta.get("description") or "").strip()
+        if not description:
+            description = excerpt_from(body, 160) or title
         posts.append(
             Post(
-                slug=path.stem,
+                section_key=section.key,
+                slug=slug,
                 title=title,
                 date=date,
-                vuln=vuln,
+                description=description,
                 tags=tags,
-                source=source,
-                source_url=source_url,
-                source_label=domain_from_source(source),
                 body=body,
                 body_html=body_html,
                 headings=headings,
                 excerpt=excerpt_from(body),
-                words=len(strip_markdown(body).split()),
+                words=words,
             )
         )
-    posts.sort(key=lambda p: (p.date, p.slug), reverse=True)
+    posts.sort(key=lambda p: (p.date, p.title.lower()), reverse=True)
     return posts
 
 
 # ---------------------------------------------------------------------------
-# Page shell
+# Shared HTML pieces
 # ---------------------------------------------------------------------------
 
-NAV_ITEMS = [
-    ("home", "Home", "index.html", "HM", "HOME"),
-    ("archive", "Archive", "archive.html", "AR", "ARCH"),
-    ("about", "About", "about.html", "AB", "ABOUT"),
-]
-
-
-def page_shell(page_rel: str, section_key: str, page_title: str, content_html: str,
-               posts: list[Post], header_html: str = "") -> str:
-    css_href = esc(rel_href(page_rel, "theme.css"))
-    emblem_src = esc(rel_href(page_rel, "assets/chrome/emblem.jpg"))
-    nav = []
-    dock = []
-    for key, label, target, code, short in NAV_ITEMS:
-        href = esc(rel_href(page_rel, target))
-        active = " active" if key == section_key else ""
-        current = ' aria-current="page"' if key == section_key else ""
-        nav.append(f'<a class="nav-pill{active}" href="{href}"{current}>{esc(label)}</a>')
-        dock.append(
-            f'<a class="dock-link{active}" href="{href}"{current}>'
-            f"<b>{esc(code)}</b><span>{esc(short)}</span></a>"
-        )
-    dock.append('<span class="dock-line" aria-hidden="true"></span>')
-    dock.append('<a class="dock-link" href="#top" aria-label="Back to top"><b>✦</b><span>TOP</span></a>')
-
-    topics = {p.topic_slug for p in posts}
-    top_pill = f"{len(posts)} posts · {len(topics)} topics"
-    title_txt = f"{SITE['name']} — {page_title}" if page_title else SITE["name"]
-
-    footer_nav = "".join(
-        f'<a class="footer-link{" active" if key == section_key else ""}" href="{esc(rel_href(page_rel, target))}">{esc(label)}</a>'
-        for key, label, target, _, _ in NAV_ITEMS
-    )
+def page_head(title: str, description: str, page_rel: str, canonical_rel: str = "") -> str:
+    css = esc(rel_href(page_rel, "theme.css"))
+    font = esc(rel_href(page_rel, "assets/fonts/InterVariable.woff2"))
+    favicon = esc(rel_href(page_rel, "assets/favicon.svg"))
+    canonical = f"{SITE['url']}/{canonical_rel}" if canonical_rel else f"{SITE['url']}/"
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{esc(title_txt)}</title>
-<meta name="description" content="{esc(SITE['description'])}">
-<link rel="stylesheet" href="{css_href}">
+<title>{esc(title)}</title>
+<meta name="description" content="{esc(description)}">
+<meta name="author" content="{esc(SITE['author'])}">
+<meta name="application-name" content="{esc(SITE['name'])}">
+<meta name="robots" content="index, follow">
+<meta name="format-detection" content="telephone=no, address=no, email=no">
+<meta property="og:title" content="{esc(title)}">
+<meta property="og:description" content="{esc(description)}">
+<meta property="og:url" content="{esc(canonical)}">
+<meta property="og:site_name" content="{esc(SITE['name'])}">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:creator" content="@l1unter">
+<meta name="twitter:title" content="{esc(title)}">
+<meta name="twitter:description" content="{esc(description)}">
+<link rel="canonical" href="{esc(canonical)}">
+<link rel="icon" href="{favicon}" type="image/svg+xml">
+<link rel="preload" href="{font}" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="{css}">
 </head>
-<body class="section-{esc(section_key)}" id="top">
-<header class="topbar">
-<div class="topbar-inner">
-<a class="brand" href="{esc(rel_href(page_rel, 'index.html'))}"><span class="brand-orb"><img src="{emblem_src}" alt=""></span><span class="brand-text"><span class="brand-name">{esc(SITE['slug'])}</span><span class="brand-sub">{esc(SITE['sub'])}</span></span></a>
-<nav class="nav-pills" aria-label="Blog sections">{''.join(nav)}</nav>
-<div class="top-right"><span class="top-pill">{esc(top_pill)}</span><span class="rank-orb" aria-hidden="true">S</span></div>
-</div>
-</header>
-<aside class="dock" aria-label="Quick navigation">{''.join(dock)}</aside>
-<main class="page">
-{header_html}
-{content_html}
-</main>
-<footer class="site-footer">
-<div class="footer-inner">
-<div class="panel-double footer-panel">
-<div class="footer-top">
-<span class="footer-note"><span class="dot-green" aria-hidden="true"></span>Built from Markdown · No trackers · Static on GitHub Pages</span>
-<nav class="footer-nav" aria-label="Footer sections">{footer_nav}</nav>
-</div>
-</div>
-</div>
-</footer>
-</body>
-</html>
+<body>
 """
 
 
-# ---------------------------------------------------------------------------
-# Components
-# ---------------------------------------------------------------------------
-
-def chip(count: int, label: str) -> str:
-    return f'<span class="chip"><b>{count}</b><span>{esc(label)}</span></span>'
-
-
-def post_card(post: Post, page_rel: str, index: int | None = None) -> str:
-    href = esc(rel_href(page_rel, post.href))
-    num = f'<span class="post-num">{index:02d}</span>' if index is not None else ""
-    tags_html = "".join(f'<span class="post-tag">#{esc(slugify(t))}</span>' for t in post.tags[:5])
-    search = " ".join([post.title, post.vuln, " ".join(post.tags), post.excerpt, post.source_label]).lower()
-    data_tags = " ".join(sorted({post.topic_slug, *[slugify(t) for t in post.tags]}))
+def flip_link(href: str, text: str) -> str:
+    letters = "".join(
+        f'<span class="flip-letter" style="transition-delay:{i * 40}ms">{esc(ch)}</span>'
+        for i, ch in enumerate(text)
+    )
     return (
-        f'<a class="item-card post-card" href="{href}" data-topic="{esc(post.topic_slug)}" data-tags="{esc(data_tags)}" data-search="{esc(search)}">'
-        '<div class="post-card-top">'
-        f'{num}<span class="vuln-pill">{esc(post.topic_label)}</span>'
-        f'<time class="post-date" datetime="{esc(post.date)}">{esc(human_date(post.date))}</time>'
-        "</div>"
-        f'<h3 class="post-title">{esc(post.title)}</h3>'
-        f'<p class="post-excerpt">{esc(post.excerpt)}</p>'
-        f'<div class="post-tags">{tags_html}</div>'
-        '<div class="post-card-foot">'
-        f'<span class="post-meta">{post.read_min} min read</span>'
-        '<span class="post-open">read dispatch →</span>'
-        "</div></a>"
+        f'<a class="flip-link" href="{esc(href)}">'
+        f'<span class="flip-text">'
+        f'<span class="sr-only">{esc(text)}</span>'
+        f'<span aria-hidden="true" class="flip-letters">{letters}</span>'
+        f"</span></a>"
     )
 
 
-def section_head(sig: str, title: str, count: str, note: str) -> str:
+def logo_reveal(
+    page_rel: str,
+    alt: str,
+    img_rel: str,
+    spark: str,
+    sparks: list[str] | None = None,
+    inline: bool = False,
+) -> str:
+    src = esc(rel_href(page_rel, img_rel))
+    style = f"--logo-spark-color:{spark};"
+    if sparks:
+        for i, color in enumerate(sparks, 1):
+            style += f"--logo-spark-color-{i}:{color};"
+    particles = '<span class="logo-fire-particle"></span>' * 14
+    cls = "logo-reveal-container" + (" logo-inline" if inline else "")
     return (
-        '<div class="sec-head">'
-        f'<span class="sig">◈ {esc(sig)}</span><h2>{esc(title)}</h2>'
-        f'<span class="cnt">{esc(count)}</span><span class="note">{esc(note)}</span>'
-        "</div>"
+        f'<span class="{cls}" style="width:20px;height:20px;{style}" tabindex="0" role="img" aria-label="{esc(alt)}">'
+        f'<span class="logo-fire-particles" aria-hidden="true">{particles}</span>'
+        f'<span class="logo-reveal-visual">'
+        f'<img alt="{esc(alt)}" loading="lazy" decoding="async" class="logo-image-gray" src="{src}">'
+        f'<span class="logo-color-mask"><img alt="" aria-hidden="true" loading="lazy" decoding="async" src="{src}"></span>'
+        f"</span></span>"
     )
+
+
+def social_links_html(page_rel: str) -> str:
+    github = (
+        f'<a target="_blank" rel="noopener noreferrer" aria-label="GitHub profile" '
+        f'class="logo-interaction social-logo-link" href="{esc(SITE["github"])}">'
+        f'{logo_reveal(page_rel, "GitHub", "assets/logos/github.svg", "#758CA3")}</a>'
+    )
+    x = (
+        f'<a target="_blank" rel="noopener noreferrer" aria-label="X profile" '
+        f'class="logo-interaction social-logo-link" href="{esc(SITE["x"])}">'
+        f'{logo_reveal(page_rel, "X", "assets/logos/x.svg", "#FFFFFF")}</a>'
+    )
+    email = (
+        f'<a aria-label="Email Hamid" class="logo-interaction social-logo-link" '
+        f'href="mailto:{esc(SITE["email"])}">'
+        f'{logo_reveal(page_rel, "Email", "assets/logos/gmail.svg", "#ffffff", ["#EA4335", "#4285F4", "#FBBC04", "#34A853"])}</a>'
+    )
+    return github + x + email
+
+
+def back_link_html(page_rel: str, target_dir_rel: str, label: str) -> str:
+    href = rel_dir(page_rel, target_dir_rel)
+    return (
+        f'<div class="back-wrap">'
+        f'<a class="back-link" href="{esc(href)}">{ARROW_LEFT} {esc(label)}</a>'
+        f"</div>"
+    )
+
+
+DOG_SVG = """\
+<svg class="dog" viewBox="0 0 24 24" aria-hidden="true" shape-rendering="crispEdges">
+<g class="dog-tail">
+<path fill="#c98f4f" d="M17 14h3v2h2v6h-1v1h-5v-2h3v-4h-2z"/>
+<path fill="#f3d2a2" d="M20 21h2v1h1v1h-4v-1h1z"/>
+</g>
+<path fill="#d9a05b" d="M8 12h9v2h2v7h-2v2H6v-2H5v-5h3z"/>
+<path fill="#bd8244" d="M6 17h2v4h4v2H6v-2H5v-3h1zm10-3h2v7h-3v-2h1z"/>
+<rect x="10" y="15" width="4" height="6" fill="#f3d2a2"/>
+<path fill="#f3d2a2" d="M9 21h4v2H9zm6 0h4v2h-4z"/>
+<path fill="#e05555" d="M7 14h10v1h-1v1H8v-1H7z"/>
+<rect x="11" y="16" width="2" height="2" fill="#ffd166"/>
+<g class="dog-head">
+<rect x="7" y="2" width="10" height="1" fill="#d9a05b"/>
+<rect x="6" y="3" width="12" height="11" fill="#d9a05b"/>
+<rect x="7" y="3" width="10" height="1" fill="#e3b373"/>
+<rect x="4" y="4" width="3" height="8" fill="#9c6b3c"/>
+<rect x="5" y="12" width="2" height="1" fill="#9c6b3c"/>
+<rect x="17" y="4" width="3" height="8" fill="#9c6b3c"/>
+<rect x="17" y="12" width="2" height="1" fill="#9c6b3c"/>
+<rect x="5" y="6" width="1" height="4" fill="#b97a3c"/>
+<rect x="18" y="6" width="1" height="4" fill="#b97a3c"/>
+<rect x="8" y="9" width="8" height="4" fill="#fff0d6"/>
+<rect x="7" y="10" width="1" height="2" fill="#fff0d6"/>
+<rect x="16" y="10" width="1" height="2" fill="#fff0d6"/>
+<rect x="8" y="7" width="2" height="2" fill="#3c2f2a"/>
+<rect x="14" y="7" width="2" height="2" fill="#3c2f2a"/>
+<rect x="11" y="9" width="2" height="2" fill="#3c2f2a"/>
+<rect class="dog-tongue" x="11" y="11" width="2" height="3" fill="#ed9da9"/>
+</g>
+<g class="dog-paw">
+<rect x="12" y="15" width="4" height="5" fill="#bd8244"/>
+<path fill="#fff0d6" d="M11 14h4v3h-1v2h-2v-2h-1z"/>
+<rect x="12" y="14" width="2" height="1" fill="#ecc1c5"/>
+</g>
+</svg>"""
 
 
 # ---------------------------------------------------------------------------
 # Pages
 # ---------------------------------------------------------------------------
 
-def build_index(posts: list[Post]) -> str:
-    latest = posts[0] if posts else None
-    topics: dict[str, list[Post]] = {}
-    for p in posts:
-        topics.setdefault(p.topic_slug, []).append(p)
-    topic_rows = sorted(topics.items(), key=lambda kv: (-len(kv[1]), kv[0]))
-
-    emblem_src = esc(rel_href("index.html", "assets/chrome/emblem.jpg"))
-    splash_src = esc(rel_href("index.html", "assets/chrome/iridescent.jpg"))
-
-    hero = (
-        '<section class="hero">'
-        '<span class="spark" style="left:56%;top:12%" aria-hidden="true">✦</span>'
-        '<span class="spark s2" style="left:47%;top:24%" aria-hidden="true">✦</span>'
-        '<span class="spark s3" style="left:60%;top:80%" aria-hidden="true">✦</span>'
-        '<span class="spark s2" style="left:92%;top:14%" aria-hidden="true">✦</span>'
-        '<span class="spark" style="left:52%;top:63%" aria-hidden="true">✦</span>'
-        f'<div class="hero-art"><img src="{emblem_src}" alt="Glowing chrome emblem"></div>'
-        '<div class="hero-copy">'
-        f'<div class="hero-eyebrow">{esc(SITE["eyebrow"])}</div>'
-        f'<h1 class="hero-title">{esc(SITE["name"])}</h1>'
-        f'<div class="hero-sub">{esc(SITE["tagline"])}</div>'
-        f'<p>{esc(SITE["description"])}</p>'
-        '<div class="hero-stats">'
-        + chip(len(posts), "Dispatches")
-        + chip(len(topics), "Topics")
-        + chip(sum(len(p.tags) for p in posts), "Tags")
-        + chip(len({p.source_label for p in posts}), "Sources")
-        + "</div></div></section>"
+def build_home() -> str:
+    page_rel = "index.html"
+    blog_href = rel_dir(page_rel, "blog")
+    ctf_href = rel_dir(page_rel, "ctf-writeups")
+    grass_href = rel_dir(page_rel, "grass")
+    x_inline = (
+        f'<a target="_blank" rel="noopener noreferrer" aria-label="X" '
+        f'class="logo-interaction" href="{esc(SITE["x"])}">'
+        f'{logo_reveal(page_rel, "X", "assets/logos/x.svg", "#FFFFFF", inline=True)}</a>'
     )
+    head = page_head("H2", SITE["description"], page_rel)
+    return head + f"""<main class="site-main">
+<div class="home-page" data-home-page="true">
+<div class="home-wrap">
+<div class="home-prose">
+<h1 class="line-slide-in line-delay-1 home-name">Hamid Reza Anami</h1>
+<p class="line-slide-in line-delay-3">I&#x27;m known as H2 — a security researcher on the clock, and a CTF player off the clock.</p>
+<p class="line-slide-in line-delay-4">Sometimes I write on {flip_link(blog_href, "/blog")}, where I share security research, bug bounty notes, and whatever I&#x27;m digging into.</p>
+<p class="line-slide-in line-delay-5">More stuff lives in {flip_link(ctf_href, "/ctf-writeups")}, {flip_link(grass_href, "/grass")}, and on {x_inline} as @l1unter.</p>
+<div class="social-row line-slide-in line-delay-7">
+{social_links_html(page_rel)}
+</div>
+</div>
+</div>
+</div>
+</main>
+</body>
+</html>
+"""
 
-    ticker_items = [
-        f'<span><b>{len(posts):02d}</b> DISPATCHES</span>',
-        f'<span><b>{len(topics):02d}</b> TOPICS</span>',
-        '<span><b>ONLINE</b> SYSTEM</span>',
-        '<span><b>CHROME DREAMS</b> EDITION</span>',
-    ]
-    if latest:
-        ticker_items.append(f'<span><b>{esc(human_date(latest.date).upper())}</b> LATEST</span>')
-    ticker = '<div class="ticker">' + "<i>✦</i>".join(ticker_items) + "</div>"
 
-    latest_cards = "".join(
-        post_card(p, "index.html", i) for i, p in enumerate(posts[:6], 1)
+def build_grass() -> str:
+    page_rel = "grass/index.html"
+    head = page_head(
+        "Grass",
+        "What I do away from the keyboard.",
+        page_rel,
+        canonical_rel="grass/",
     )
-    latest_body = (
-        f'<div class="cards-grid post-grid">{latest_cards}</div>'
-        if latest_cards
-        else '<div class="panel-double home-panel"><p class="empty">No dispatches published yet — new writing will appear here.</p></div>'
+    dog = (
+        '<span class="dog-name">'
+        '<button type="button" class="dog-trigger" aria-label="Pet Dog" '
+        'onclick="window.alert(\'proof of Dog\')">'
+        f"{DOG_SVG}"
+        "</button>Dog</span>"
     )
-    latest_html = (
-        "<section id=\"latest\">"
-        + section_head("01", "Latest Dispatches", f"{len(posts):02d}", "Newest field notes")
-        + latest_body
-        + "</section>"
+    return head + f"""<main class="site-main">
+<div class="center-page">
+<div class="center-wrap">
+<div class="grass-inner">
+<div class="grass-prose">
+<h1 class="article-list-item line-delay-1 grass-heading">Sometimes I touch grass</h1>
+<p class="article-list-item line-delay-2">I live in Dota 2.</p>
+<p class="article-list-item line-delay-3">I&#x27;m into martial arts and tech typeshit.</p>
+<p class="article-list-item line-delay-4">And I love my dog, {dog}.</p>
+</div>
+{back_link_html(page_rel, "", "home")}
+</div>
+</div>
+</div>
+</main>
+</body>
+</html>
+"""
+
+
+def build_listing(section: Section, posts: list[Post]) -> str:
+    page_rel = f"{section.route}/index.html"
+    head = page_head(
+        section.label,
+        section.description,
+        page_rel,
+        canonical_rel=f"{section.route}/",
     )
+    if posts:
+        years: list[str] = []
+        for post in posts:
+            year = post.date[:4] if re.match(r"^\d{4}", post.date) else "Undated"
+            if year not in years:
+                years.append(year)
+        year_blocks: list[str] = []
+        for y_idx, year in enumerate(years):
+            year_posts = [p for p in posts if (p.date[:4] if re.match(r"^\d{4}", p.date) else "Undated") == year]
+            section_delay = y_idx * 60
+            items: list[str] = []
+            for i, post in enumerate(year_posts):
+                delay = section_delay + 45 * (i + 1)
+                border = " border-b" if i < len(year_posts) - 1 else ""
+                items.append(
+                    f'<div class="article-list-item{border}" style="animation-delay:{delay}ms">'
+                    f'<a class="list-link" href="{esc(post.slug)}/">'
+                    f'<div class="list-row"><div class="list-copy">'
+                    f'<h2 class="list-title">{esc(post.title)}</h2>'
+                    f'<time class="list-date" datetime="{esc(post.date)}">{esc(human_date(post.date))}</time>'
+                    f"</div></div></a></div>"
+                )
+            year_blocks.append(
+                f'<div class="year-section" style="animation-delay:{section_delay}ms">'
+                f'<h2 class="year-heading">{esc(year)}</h2>'
+                f'<div class="year-items">{"".join(items)}</div>'
+                f"</div>"
+            )
+        body_html = f'<div class="years">{"".join(year_blocks)}</div>'
+    else:
+        body_html = '<p class="empty-state">Nothing here yet.</p>'
 
-    mods = []
-    for i, (tslug, tposts) in enumerate(topic_rows, 1):
-        label = vuln_label(tposts[0].vuln)
-        href = esc(rel_href("index.html", f"archive.html?topic={tslug}"))
-        mods.append(
-            f'<a class="mod" href="{href}">'
-            f'<div class="mod-top"><span class="mod-num">{i:02d}</span><span class="mod-cnt">{len(tposts)} {("post" if len(tposts) == 1 else "posts")}</span></div>'
-            f"<h3>{esc(label)}</h3><p>Dispatches tagged {esc(label.lower())} — payloads, bypasses and notes.</p></a>"
-        )
-    topics_body = (
-        '<div class="mod-grid">' + "".join(mods) + "</div>"
-        if mods
-        else '<p class="empty">No topics yet — topics appear as posts are published.</p>'
-    )
-    bento = (
-        '<section class="bento" id="topics" aria-label="Topics">'
-        '<aside class="splash-card">'
-        f'<img src="{splash_src}" alt="Iridescent purple character with chrome cross">'
-        '<div class="splash-vert">IRIDESCENT DROP — 001 / CURSED CHROME</div>'
-        '<div class="splash-cap"><b>Chrome Dreams</b><span>Personal Archive — Y2K</span></div>'
-        "</aside>"
-        '<div class="modules">'
-        + section_head("02", "Topics", f"{len(topic_rows):02d}", "Browse by topic")
-        + topics_body
-        + "</div></section>"
-    )
-
-    archive_cta = (
-        '<section>'
-        + section_head("03", "All Dispatches", f"{len(posts):02d}", "Search & filter")
-        + '<div class="panel-double archive-cta">'
-        + '<p class="archive-cta-text">Every dispatch in one place, searchable by keyword, topic, or tag.</p>'
-        + f'<a class="source-link" href="{esc(rel_href("index.html", "archive.html"))}">open archive →</a>'
-        + "</div></section>"
-    )
-
-    content = hero + ticker + latest_html + bento + archive_cta
-    return page_shell("index.html", "home", "Home", content, posts)
+    return head + f"""<main class="site-main">
+<div class="list-page">
+<div class="list-wrap">
+<div class="page-fade-in">
+<h1 class="sr-only">{esc(section.label)}</h1>
+<section class="listing">
+{body_html}
+</section>
+{back_link_html(page_rel, "", "home")}
+</div>
+</div>
+</div>
+</main>
+</body>
+</html>
+"""
 
 
-def build_archive(posts: list[Post]) -> str:
-    topics: dict[str, int] = {}
-    for p in posts:
-        topics[p.topic_slug] = topics.get(p.topic_slug, 0) + 1
-    topic_rows = sorted(topics.items(), key=lambda kv: (-kv[1], kv[0]))
-
-    updated_part = f' · updated {esc(human_date(posts[0].date))}' if posts else ''
-    header = (
-        '<header class="page-header">'
-        '<div class="kicker"><span class="dot-green" aria-hidden="true"></span>INDEX // ALL DISPATCHES</div>'
-        '<h1 class="page-title">Archive</h1>'
-        f'<p class="page-totals">{len(posts)} dispatches · {len(topics)} topics{updated_part} · '
-        f'<a class="inline-link" href="{esc(rel_href("archive.html", "index.html"))}">back to home</a></p>'
-        "</header>"
-    )
-
-    chips = ['<button class="filter-chip active" type="button" data-filter="all">All</button>']
-    for tslug, count in topic_rows:
-        chips.append(
-            f'<button class="filter-chip" type="button" data-filter="{esc(tslug)}">{esc(vuln_label(tslug))} <span class="chip-count">{count}</span></button>'
-        )
-    cards = "".join(post_card(p, "archive.html", i) for i, p in enumerate(posts, 1))
-    empty_hidden = ' style="display:none"' if cards else ""
-
-    content = (
-        '<section class="archive-section">'
-        '<div class="toolbar">'
-        '<input id="search-input" class="filter-input" type="search" placeholder="Search dispatches, payloads, tags…" aria-label="Search dispatches">'
-        "</div>"
-        f'<div class="chips" id="topic-chips">{"".join(chips)}</div>'
-        f'<div class="cards-grid post-grid" id="post-grid">{cards}</div>'
-        f'<p class="empty" id="empty-state"{empty_hidden}>{"No dispatches match that filter." if cards else "No dispatches published yet."}</p>'
-        "</section>"
-    )
-
-    script = r"""<script>
-(function () {
-  var input = document.getElementById('search-input');
-  var chips = Array.prototype.slice.call(document.querySelectorAll('.filter-chip'));
-  var cards = Array.prototype.slice.call(document.querySelectorAll('.post-card'));
-  var empty = document.getElementById('empty-state');
-  var active = 'all';
-
-  function readHash() {
-    var params = new URLSearchParams(window.location.search);
-    var topic = (params.get('topic') || '').toLowerCase();
-    if (topic) active = topic;
-  }
-  function apply() {
-    var q = input && input.value ? input.value.toLowerCase().trim() : '';
-    var shown = 0;
-    cards.forEach(function (card) {
-      var topic = card.getAttribute('data-topic') || '';
-      var hay = (card.getAttribute('data-search') || '').toLowerCase();
-      var tagOk = active === 'all' || topic === active;
-      var queryOk = !q || hay.indexOf(q) !== -1;
-      card.style.display = tagOk && queryOk ? '' : 'none';
-      if (tagOk && queryOk) shown += 1;
+ARTICLE_SCRIPT = """<script>
+document.addEventListener('DOMContentLoaded', function () {
+  if (window.hljs) {
+    document.querySelectorAll('article pre code').forEach(function (el) {
+      hljs.highlightElement(el);
     });
-    chips.forEach(function (c) {
-      c.classList.toggle('active', (c.getAttribute('data-filter') || 'all') === active);
-    });
-    if (empty) empty.style.display = shown ? 'none' : 'block';
   }
-
-  readHash();
-  apply();
-  chips.forEach(function (chip) {
-    chip.addEventListener('click', function () {
-      active = chip.getAttribute('data-filter') || 'all';
-      apply();
-      if (window.history && window.history.replaceState) {
-        var url = active === 'all' ? 'archive.html' : 'archive.html?topic=' + encodeURIComponent(active);
-        window.history.replaceState(null, '', url);
+  document.querySelectorAll('.heading-copy-button').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var id = btn.getAttribute('data-anchor');
+      var url = location.href.split('#')[0] + '#' + id;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(url).catch(function () {});
       }
+      btn.classList.add('copied');
+      var status = btn.querySelector('[role="status"]');
+      if (status) status.textContent = 'Copied link';
+      window.setTimeout(function () {
+        btn.classList.remove('copied');
+        if (status) status.textContent = '';
+      }, 1500);
     });
   });
-  if (input) input.addEventListener('input', apply);
-})();
+});
 </script>"""
-    # patch relative archive URL in script for pages in root (archive.html lives in root).
-    return page_shell("archive.html", "archive", "Archive", header + content + script, posts, header_html="")
 
 
-def build_post(post: Post, posts: list[Post]) -> str:
-    page_rel = post.href
-    header = (
-        '<header class="page-header">'
-        f'<div class="kicker"><span class="dot-green" aria-hidden="true"></span>DISPATCH // {esc(post.topic_label.upper())}</div>'
-        f'<h1 class="page-title">{esc(post.title)}</h1>'
-        f'<p class="page-totals">{esc(human_date(post.date))} · {esc(post.topic_label)} · {post.read_min} min read · '
-        f'<a class="inline-link" href="{esc(rel_href(page_rel, "index.html"))}">back to home</a></p>'
-        "</header>"
-    )
-
-    toc_html = ""
-    if post.headings:
-        links = "".join(
-            f'<a href="#{esc(hid)}">{esc(strip_markdown(text))}</a>'
-            for level, text, hid in post.headings
-            if level <= 3
-        )
-        if links:
-            toc_html = (
-                '<div class="panel-kicker">ON THIS PAGE</div>'
-                f'<nav class="reading-nav" aria-label="Post sections">{links}</nav>'
-                '<div class="rail-divider"></div>'
-            )
-
-    tags_dd = ", ".join(f"#{slugify(t)}" for t in post.tags) or "—"
-    source_dd = (
-        f'<a class="inline-link" href="{esc(post.source_url)}" target="_blank" rel="noopener noreferrer">{esc(post.source_label)} ↗</a>'
-        if post.source_url
-        else esc(post.source_label or "—")
-    )
-    idx = posts.index(post)
-    prev_post = posts[idx + 1] if idx + 1 < len(posts) else None
-    next_post = posts[idx - 1] if idx > 0 else None
-    pager = []
-    if next_post:
-        pager.append(
-            f'<a class="pager-link" href="{esc(rel_href(page_rel, next_post.href))}"><span>← newer</span><b>{esc(next_post.title)}</b></a>'
-        )
-    if prev_post:
-        pager.append(
-            f'<a class="pager-link" href="{esc(rel_href(page_rel, prev_post.href))}"><span>older →</span><b>{esc(prev_post.title)}</b></a>'
-        )
-    pager_html = f'<div class="pager">{"".join(pager)}</div>' if pager else ""
-
-    rail = (
-        '<aside class="panel-double reading-rail">'
-        + toc_html
-        + '<div class="panel-kicker">DISPATCH DETAILS</div>'
-        + '<dl class="meta-list">'
-        + f'<div class="meta-row"><dt>Date</dt><dd>{esc(human_date(post.date))}</dd></div>'
-        + f'<div class="meta-row"><dt>Topic</dt><dd>{esc(post.topic_label)}</dd></div>'
-        + f'<div class="meta-row"><dt>Tags</dt><dd>{esc(tags_dd)}</dd></div>'
-        + f'<div class="meta-row"><dt>Source</dt><dd>{source_dd}</dd></div>'
-        + f'<div class="meta-row"><dt>Length</dt><dd>{post.words} words · {post.read_min} min</dd></div>'
-        + "</dl>"
-        + '<div class="rail-divider"></div>'
-        + f'<a class="inline-link" href="{esc(rel_href(page_rel, "archive.html"))}">back to archive</a>'
-        + "</aside>"
-    )
-
-    related = [p for p in posts if p.slug != post.slug and p.topic_slug == post.topic_slug][:3]
-    related_html = ""
-    if related:
-        related_html = (
-            '<section class="related-section">'
-            + section_head("✧", "Related dispatches", f"{len(related):02d}", f"More in {post.topic_label}")
-            + '<div class="cards-grid post-grid">'
-            + "".join(post_card(p, page_rel) for p in related)
-            + "</div></section>"
-        )
-
-    content = (
-        '<div class="reading-layout">'
-        + rail
-        + '<div class="reading-main">'
-        + '<article class="panel-double note-panel post-panel">'
-        + '<div class="hunt-content">'
-        + post.body_html
-        + "</div></article>"
-        + pager_html
-        + "</div></div>"
-        + related_html
-    )
-    return page_shell(page_rel, "post", post.title, content, posts, header_html=header)
+def build_article(section: Section, post: Post) -> str:
+    page_rel = f"{section.route}/{post.slug}/index.html"
+    canonical_rel = f"{section.route}/{post.slug}/"
+    head = page_head(post.title, post.description, page_rel, canonical_rel=canonical_rel)
+    hljs_src = esc(rel_href(page_rel, "assets/vendor/highlight.min.js"))
+    return head + f"""<main class="site-main">
+<div class="article-outer">
+<div class="article-shell">
+<div data-article-page="true" class="article-page-wrap">
+<div class="page-fade-in">
+<article class="article-page article-page-flat">
+<header class="article-header">
+<h1 class="article-title">{esc(post.title)}</h1>
+<time class="article-date" datetime="{esc(post.date)}">{esc(human_date(post.date))}</time>
+</header>
+<div class="article-prose">
+{post.body_html}
+</div>
+</article>
+</div>
+{back_link_html(page_rel, section.route, section.back_label)}
+</div>
+</div>
+</div>
+</main>
+<script src="{hljs_src}" defer></script>
+{ARTICLE_SCRIPT}
+</body>
+</html>
+"""
 
 
-def build_about(posts: list[Post]) -> str:
-    cross_src = esc(rel_href("about.html", "assets/chrome/diamond-cross.jpg"))
-    emblem_src = esc(rel_href("about.html", "assets/chrome/emblem.jpg"))
-    header = (
-        '<header class="page-header">'
-        '<div class="kicker"><span class="dot-green" aria-hidden="true"></span>ABOUT // THE ARCHIVE</div>'
-        '<h1 class="page-title">About</h1>'
-        f'<p class="page-totals">{len(posts)} dispatches · Chrome Dreams edition · '
-        f'<a class="inline-link" href="{esc(rel_href("about.html", "index.html"))}">back to home</a></p>'
-        "</header>"
-    )
-    content = (
-        '<div class="reading-layout">'
-        '<aside class="panel-double reading-rail about-rail">'
-        f'<div class="about-art"><img src="{emblem_src}" alt="Chrome emblem"></div>'
-        '<div class="panel-kicker">SIGNAL</div>'
-        '<p class="about-rail-text">A personal blog for notes, experiments, and things learned along the way.</p>'
-        '<div class="rail-divider"></div>'
-        f'<a class="inline-link" href="{esc(rel_href("about.html", "archive.html"))}">browse the archive</a>'
-        "</aside>"
-        '<div class="reading-main">'
-        '<section class="panel-double about-panel">'
-        '<div class="panel-kicker">WHAT THIS IS</div>'
-        f'<h2 class="about-heading">Field notes, kept clean.</h2>'
-        f'<div class="hunt-content"><p>{esc(SITE["description"])}</p>'
-        '<p>Nothing is published here yet. New entries will appear as they are written — notes, experiments, and things worth remembering.</p>'
-        '<p>No targets, secrets, or private data are published here.</p></div>'
-        "</section>"
-        '<section class="panel-double about-panel">'
-        '<div class="panel-kicker">COLOPHON</div>'
-        '<dl class="meta-list about-meta">'
-        '<div class="meta-row"><dt>Content</dt><dd>Markdown files in <code class="inline-code">posts/</code></dd></div>'
-        '<div class="meta-row"><dt>Generator</dt><dd><code class="inline-code">build.py</code> — Python standard library only</dd></div>'
-        '<div class="meta-row"><dt>Hosting</dt><dd>GitHub Pages, static HTML</dd></div>'
-        '<div class="meta-row"><dt>Theme</dt><dd>Chrome Dreams — Y2K neon chrome</dd></div>'
-        "</dl>"
-        "</section>"
-        f'<section class="panel-double about-panel about-art-panel">'
-        f'<img src="{cross_src}" alt="Chrome cross">'
-        '<div><div class="panel-kicker">WRITING A NEW POST</div>'
-        '<div class="hunt-content"><p>Add a Markdown file under <code class="inline-code">posts/</code> with <code class="inline-code">title</code>, <code class="inline-code">date</code>, <code class="inline-code">vuln</code>, <code class="inline-code">tags</code>, and <code class="inline-code">source</code> frontmatter, then run <code class="inline-code">python3 build.py</code> and push.</p></div></div>'
-        "</section>"
-        "</div></div>"
-    )
-    return page_shell("about.html", "about", "About", header + content, posts)
-
-
-def build_feed(posts: list[Post]) -> str:
-    base = SITE.get("url", "").rstrip("/")
-    items = []
-    for p in posts:
-        link = f"{base}/{p.href}" if base else p.href
-        pub = ""
+def build_feed(all_posts: list[tuple[Section, Post]]) -> str:
+    items: list[str] = []
+    for section, post in all_posts:
+        link = f"{SITE['url']}/{section.route}/{post.slug}/"
         try:
-            dt = datetime.strptime(p.date[:10], "%Y-%m-%d").replace(tzinfo=timezone.utc)
+            dt = datetime.strptime(post.date[:10], "%Y-%m-%d").replace(tzinfo=timezone.utc)
             pub = dt.strftime("%a, %d %b %Y 00:00:00 +0000")
         except Exception:
-            pass
+            pub = ""
         items.append(
             "<item>"
-            f"<title>{esc(p.title)}</title>"
-            f"<link>{esc(link)}</link>"
-            f"<guid isPermaLink=\"false\">{esc(link)}</guid>"
-            f"<pubDate>{esc(pub)}</pubDate>"
-            f"<category>{esc(p.topic_label)}</category>"
-            f"<description>{esc(p.excerpt)}</description>"
+            f"<title>{xml_escape(post.title)}</title>"
+            f"<link>{xml_escape(link)}</link>"
+            f'<guid isPermaLink="true">{xml_escape(link)}</guid>'
+            + (f"<pubDate>{xml_escape(pub)}</pubDate>" if pub else "")
+            + f"<description>{xml_escape(post.description)}</description>"
             "</item>"
         )
-    home = f"{base}/index.html" if base else "index.html"
     return (
         '<?xml version="1.0" encoding="UTF-8"?>\n'
         '<rss version="2.0"><channel>'
-        f"<title>{esc(SITE['name'])} — {esc(SITE['sub'])}</title>"
-        f"<link>{esc(home)}</link>"
-        f"<description>{esc(SITE['description'])}</description>"
+        f"<title>{xml_escape(SITE['name'])}</title>"
+        f"<link>{xml_escape(SITE['url'])}/</link>"
+        f"<description>{xml_escape(SITE['description'])}</description>"
         + "".join(items)
         + "</channel></rss>\n"
     )
@@ -923,31 +902,43 @@ def build_feed(posts: list[Post]) -> str:
 # Main
 # ---------------------------------------------------------------------------
 
+def clean_section_dirs(section: Section, posts: list[Post]) -> None:
+    out_dir = ROOT / section.route
+    if not out_dir.exists():
+        return
+    valid = {p.slug for p in posts}
+    for child in out_dir.iterdir():
+        if child.is_dir() and child.name not in valid:
+            shutil.rmtree(child)
+
+
 def main() -> int:
-    if not POSTS_DIR.exists():
-        print("error: posts/ directory not found", file=sys.stderr)
-        return 1
-    posts = load_posts()
+    posts_by_section: dict[str, list[Post]] = {}
+    all_posts: list[tuple[Section, Post]] = []
+    for section in SECTIONS:
+        posts = load_section_posts(section)
+        posts_by_section[section.key] = posts
+        all_posts.extend((section, post) for post in posts)
 
-    written = 0
-    (ROOT / "index.html").write_text(build_index(posts), encoding="utf-8")
-    written += 1
-    (ROOT / "archive.html").write_text(build_archive(posts), encoding="utf-8")
-    written += 1
-    (ROOT / "about.html").write_text(build_about(posts), encoding="utf-8")
-    written += 1
+    (ROOT / "index.html").write_text(build_home(), encoding="utf-8")
+    (ROOT / "grass").mkdir(exist_ok=True)
+    (ROOT / "grass" / "index.html").write_text(build_grass(), encoding="utf-8")
 
-    posts_out = ROOT / "posts"
-    posts_out.mkdir(exist_ok=True)
-    for post in posts:
-        (ROOT / post.href).write_text(build_post(post, posts), encoding="utf-8")
-        written += 1
+    for section in SECTIONS:
+        posts = posts_by_section[section.key]
+        out_dir = ROOT / section.route
+        out_dir.mkdir(exist_ok=True)
+        clean_section_dirs(section, posts)
+        (out_dir / "index.html").write_text(build_listing(section, posts), encoding="utf-8")
+        for post in posts:
+            post_dir = out_dir / post.slug
+            post_dir.mkdir(exist_ok=True)
+            (post_dir / "index.html").write_text(build_article(section, post), encoding="utf-8")
 
-    (ROOT / "feed.xml").write_text(build_feed(posts), encoding="utf-8")
-    written += 1
+    (ROOT / "feed.xml").write_text(build_feed(all_posts), encoding="utf-8")
 
-    topics = len({p.topic_slug for p in posts})
-    print(f"built {written} files · {len(posts)} posts · {topics} topics")
+    counts = ", ".join(f"{s.route}: {len(posts_by_section[s.key])} posts" for s in SECTIONS)
+    print(f"built: index.html, grass/index.html, {counts}, feed.xml")
     return 0
 
 

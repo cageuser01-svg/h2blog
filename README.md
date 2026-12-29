@@ -1,50 +1,73 @@
-# Never More — Security Research Blog
+# H2 — hamid reza anami
 
-A static blog in the **Chrome Dreams** (Y2K neon chrome) style. Markdown in, static HTML out, hosted on GitHub Pages.
+Personal site of **Hamid Reza Anami (H2)** — security research, CTF writeups, and a little bit of grass. Minimal pure-black theme, zero frameworks, static HTML generated with the Python standard library.
 
 Live at: https://cageuser01-svg.github.io/h2blog/
 
-The blog ships empty on purpose — no reports or writeups are included. Add your own posts under `posts/`.
+## Routes
+
+```
+/                     home
+/blog/                security research articles  (posts/*.md)
+/ctf-writeups/        CTF writeups                 (ctf-writeups/*.md)
+/grass/               personal page (with Dog)
+/blog/<slug>/         an article
+/ctf-writeups/<slug>/ a CTF writeup
+```
+
+The site ships empty on purpose — add your own posts under `posts/` and `ctf-writeups/`.
 
 ## Structure
 
 ```
 blog/
-  build.py          # zero-dependency Python generator (stdlib only)
-  theme.css         # Chrome Dreams theme
-  posts/            # Markdown posts (one file per dispatch)
-  assets/chrome/    # emblem / splash / cross art
-  index.html        # generated: home
-  archive.html      # generated: searchable archive + topic filters
-  about.html        # generated: about page
-  posts/<slug>.html # generated: individual posts
-  feed.xml          # generated: RSS feed
-  .nojekyll         # tells GitHub Pages to serve files as-is
+  build.py            # zero-dependency Python generator (stdlib only)
+  theme.css           # pure black & white theme
+  posts/              # Markdown posts for /blog/
+  ctf-writeups/       # Markdown posts for /ctf-writeups/
+  assets/
+    fonts/            # self-hosted Inter variable fonts
+    logos/            # GitHub / X / Gmail SVG icons
+    vendor/           # highlight.js (code highlighting)
+    favicon.svg
+  index.html          # generated: home
+  blog/index.html     # generated: /blog/ listing
+  ctf-writeups/       # generated: /ctf-writeups/ listing + post pages
+  grass/index.html    # generated: /grass/
+  feed.xml            # generated: RSS feed
+  .nojekyll           # tells GitHub Pages to serve files as-is
 ```
 
-Generated files are committed so GitHub Pages can serve them directly from the `main` branch root. **Do not hand-edit the generated HTML** — edit `posts/*.md` or `build.py` and rebuild.
+Generated HTML is committed so GitHub Pages can serve directly from the `main` branch root. **Do not hand-edit the generated HTML** — edit Markdown files or `build.py` and rebuild.
 
-## Writing a new post
+## Writing a post
 
-Create `posts/my-new-post.md`:
+Create `posts/my-post.md` (or `ctf-writeups/my-challenge.md`):
 
-```markdown
+````markdown
 ---
-title: "My new post title"
+title: "My post title"
 date: 2026-12-30
-source: "https://example.com/original-writeup"
-vuln: xss
-tags: [xss, dom, sanitizer]
+description: "Optional one-line summary for SEO and RSS."
+tags: [xss, ctf]
 ---
 
-Your Markdown content here. Code fences, inline code, lists, quotes,
-and links are supported (and escaped safely).
+Your Markdown content here. Headings, **bold**, *italic*, links, inline
+`code`, fenced code blocks, lists, blockquotes and images are supported.
+
+```python
+print("syntax highlighted")
 ```
 
-- `vuln` sets the topic pill and the archive topic filter. Add a friendly label in `VULN_LABELS` in `build.py` if it's a new class.
-- `tags` are optional; the topic is always added as a tag.
-- The post slug comes from the filename.
-- The first `# Heading` is stripped if present, since the title is rendered from frontmatter.
+![alt text](https://example.com/image.png)
+
+![alt text](https://example.com/gif.gif "Caption shown under the image")
+````
+
+- The post URL comes from the filename (`my-post.md` → `/blog/my-post/`).
+- Frontmatter is optional; the first `# Heading` is stripped when it duplicates the title.
+- Put an optional caption as the image title (`"..."`) to render it as a centered figure with a caption. GIFs are constrained to a smaller width, like the reference.
+- Code blocks get syntax highlighting via bundled highlight.js.
 
 ## Building
 
@@ -52,11 +75,9 @@ and links are supported (and escaped safely).
 python3 build.py
 ```
 
-This regenerates `index.html`, `archive.html`, `about.html`, all `posts/*.html`, and `feed.xml`. Preview locally by opening `index.html` in a browser.
+This regenerates `index.html`, `grass/index.html`, `blog/`, `ctf-writeups/`, all post pages and `feed.xml`.
 
-To change the blog name, tagline, or description, edit the `SITE` dict at the top of `build.py`, then rebuild.
-
-To change the look, edit `theme.css` (CSS variables live in `:root`).
+To change the site name, links or email, edit the `SITE` dict at the top of `build.py`. To change the look, edit `theme.css` (variables live in `:root`). The `/grass` text lives in `build_grass()` in `build.py`, and the dog artwork/animation is `DOG_SVG` plus the `.dog-*` rules in `theme.css`.
 
 ## Publishing
 
@@ -66,4 +87,4 @@ git commit -m "New post: ..."
 git push
 ```
 
-GitHub Pages is configured to deploy from the `main` branch root (`/`). Pushing updates the live site automatically. Set `SITE["url"]` in `build.py` to your Pages URL to make RSS links absolute.
+GitHub Pages is configured to deploy from the `main` branch root (`/`). Pushing updates the live site automatically.
