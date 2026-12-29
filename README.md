@@ -2,6 +2,8 @@
 
 A static blog in the **Chrome Dreams** (Y2K neon chrome) style. Markdown in, static HTML out, hosted on GitHub Pages.
 
+Live at: https://cageuser01-svg.github.io/h2blog/
+
 ## Structure
 
 ```
