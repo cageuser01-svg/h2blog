@@ -842,6 +842,7 @@ def build_article(section: Section, post: Post) -> str:
     canonical_rel = f"{section.route}/{post.slug}/"
     head = page_head(post.title, post.description, page_rel, canonical_rel=canonical_rel)
     hljs_src = esc(rel_href(page_rel, "assets/vendor/highlight.min.js"))
+    hljs_http_src = esc(rel_href(page_rel, "assets/vendor/hljs-http.min.js"))
     site_js = esc(rel_href(page_rel, "assets/site.js"))
     return head + f"""<div class="reading-progress" aria-hidden="true"><div class="reading-progress-bar"></div></div>
 <main class="site-main">
@@ -865,6 +866,7 @@ def build_article(section: Section, post: Post) -> str:
 </div>
 </main>
 <script src="{hljs_src}" defer></script>
+<script src="{hljs_http_src}" defer></script>
 <script src="{site_js}" defer></script>
 </body>
 </html>
