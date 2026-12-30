@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bernard: taking over Gourmet Delights with a predictable password-reset token</title>
+<meta name="description" content="A PwnBox authentication lab where the password-reset token was SHA-256(user_id + epoch_ms), using a public user ID and the current millisecond as its only unknown input.">
+<meta name="author" content="Hamid Reza Anami">
+<meta name="application-name" content="H2">
+<meta name="robots" content="index, follow">
+<meta name="format-detection" content="telephone=no, address=no, email=no">
+<meta property="og:title" content="Bernard: taking over Gourmet Delights with a predictable password-reset token">
+<meta property="og:description" content="A PwnBox authentication lab where the password-reset token was SHA-256(user_id + epoch_ms), using a public user ID and the current millisecond as its only unknown input.">
+<meta property="og:url" content="https://cageuser01-svg.github.io/h2blog/ctf-writeups/bernard/">
+<meta property="og:site_name" content="H2">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:creator" content="@l1unter">
+<meta name="twitter:title" content="Bernard: taking over Gourmet Delights with a predictable password-reset token">
+<meta name="twitter:description" content="A PwnBox authentication lab where the password-reset token was SHA-256(user_id + epoch_ms), using a public user ID and the current millisecond as its only unknown input.">
+<link rel="canonical" href="https://cageuser01-svg.github.io/h2blog/ctf-writeups/bernard/">
+<link rel="icon" href="../../assets/favicon.svg" type="image/svg+xml">
+<link rel="preload" href="../../assets/fonts/InterVariable.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="../../theme.css">
+</head>
+<body>
+<div class="reading-progress" aria-hidden="true"><div class="reading-progress-bar"></div></div>
+<main class="site-main">
+<div class="article-outer">
+<div class="article-shell">
+<div data-article-page="true" class="article-page-wrap">
+<div class="page-fade-in">
+<article class="article-page article-page-flat">
+<header class="article-header">
+<h1 class="article-title">Bernard: taking over Gourmet Delights with a predictable password-reset token</h1>
+<time class="article-date" datetime="2026-12-30">December 30, 2026</time>
+<a class="article-source" href="https://pwnbox.io/challenges/bernard" target="_blank" rel="noopener noreferrer">Source: pwnbox.io/challenges/bernard</a>
+</header>
+<div class="article-prose">
+<p>Bernard was a PwnBox authentication lab: a small food blog called <strong>Gourmet Delights</strong> with a public post feed, a login form, a simulated email inbox, and a password-reset flow. The goal was to become the privileged <code class="inline-code" dir="ltr">manager</code> user and recover the flag from the manager&#x27;s confidential inbox message.</p>
+<p><strong>Result:</strong> <code class="inline-code" dir="ltr">/api/posts</code> exposed <code class="inline-code" dir="ltr">manager</code>&#x27;s 64-hex <code class="inline-code" dir="ltr">author_id</code>, while <code class="inline-code" dir="ltr">/profile</code> exposed the current user&#x27;s id in a hidden <code class="inline-code" dir="ltr">#user-id</code> element. The password-reset token was derived as <code class="inline-code" dir="ltr">SHA-256(user_id + int(time.time() * 1000))</code>. After verifying that formula with reset emails from the low-privileged <code class="inline-code" dir="ltr">attacker</code> account, I calibrated the response-time offset, searched candidate milliseconds around a <code class="inline-code" dir="ltr">manager</code> reset request, reset the password, logged in, and read the flag <code class="inline-code" dir="ltr">pwnbox{&lt;redacted&gt;}</code> from the manager&#x27;s confidential email.</p>
+<h2 class="mdx-heading mdx-heading-level-1" id="mapping-the-blog-and-auth-flow"><button type="button" class="heading-copy-button" aria-label="Copy link to this section" data-anchor="mapping-the-blog-and-auth-flow"><span class="heading-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon-link" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon-check" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg></span>Mapping the blog and auth flow<span class="sr-only" role="status" aria-live="polite"></span></button></h2>
+<p><code class="inline-code" dir="ltr">GET /</code> returned the Gourmet Delights homepage. Its inline JavaScript fetched <code class="inline-code" dir="ltr">/api/posts</code> and rendered 49 posts. The API was unauthenticated and exposed both <code class="inline-code" dir="ltr">author_username</code> and <code class="inline-code" dir="ltr">author_id</code> for every post. Post id <code class="inline-code" dir="ltr">1</code> was authored by <code class="inline-code" dir="ltr">manager</code> with:</p>
+<pre><code class="language-text">author_username: manager
+author_id:       037099bf574b5a570838826e8927bb6221a1647d282b1166cd4cdd330eeae11a
+</code></pre>
+<p>The authentication surface was small:</p>
+<ul><li><code class="inline-code" dir="ltr">GET</code>/<code class="inline-code" dir="ltr">POST /login</code></li><li><code class="inline-code" dir="ltr">GET</code>/<code class="inline-code" dir="ltr">POST /forgot-password</code></li><li><code class="inline-code" dir="ltr">GET</code>/<code class="inline-code" dir="ltr">POST /reset-password/&lt;token&gt;</code></li><li><code class="inline-code" dir="ltr">GET /profile</code></li><li><code class="inline-code" dir="ltr">GET /logout</code></li><li><code class="inline-code" dir="ltr">GET /api/email/&lt;username&gt;</code> — a simulated email helper</li></ul>
+<p>Logging in with the supplied low-privileged <code class="inline-code" dir="ltr">attacker</code> account returned <code class="inline-code" dir="ltr">302 /</code> and set an <code class="inline-code" dir="ltr">HttpOnly</code> Flask <code class="inline-code" dir="ltr">session</code> cookie. <code class="inline-code" dir="ltr">GET /profile</code> rendered the current identity and a hidden element with another 64-hex identifier:</p>
+<pre><code class="language-html">&lt;div id=&quot;user-id&quot; style=&quot;display: none;&quot;&gt;6a6c623dc3e553fdf4a33ca4355932fe5f443ada92d74026995cac19469fd6be&lt;/div&gt;
+</code></pre>
+<p>The <code class="inline-code" dir="ltr">/forgot-password</code> endpoint also leaked valid usernames. Existing accounts returned a <code class="inline-code" dir="ltr">2547</code>-byte success page in about 1.8–2.0 seconds, while unknown accounts returned a <code class="inline-code" dir="ltr">2510</code>-byte <code class="inline-code" dir="ltr">User not found</code> page in about 0.6–0.7 seconds. That was a useful side channel, though <code class="inline-code" dir="ltr">manager</code> was already visible in <code class="inline-code" dir="ltr">/api/posts</code>.</p>
+<h2 class="mdx-heading mdx-heading-level-1" id="the-password-reset-flow"><button type="button" class="heading-copy-button" aria-label="Copy link to this section" data-anchor="the-password-reset-flow"><span class="heading-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon-link" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon-check" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg></span>The password-reset flow<span class="sr-only" role="status" aria-live="polite"></span></button></h2>
+<p>Requesting a reset for <code class="inline-code" dir="ltr">attacker</code> produced an email readable at <code class="inline-code" dir="ltr">GET /api/email/attacker</code>. That mailbox was publicly accessible as a helper for the attacker account; other existing users&#x27; mailboxes returned <code class="inline-code" dir="ltr">403</code> unless the session belonged to that username. The email contained:</p>
+<pre><code class="language-text">subject: Password Reset
+content: Click the link to reset your password: http://&lt;host&gt;/reset-password/&lt;64-hex-token&gt;
+</code></pre>
+<p><code class="inline-code" dir="ltr">/reset-password/&lt;token&gt;</code> accepted only the full 64-hex token. A valid token rendered a form containing <code class="inline-code" dir="ltr">password</code> and <code class="inline-code" dir="ltr">confirm_password</code>; an invalid or consumed token rendered <code class="inline-code" dir="ltr">Invalid or expired reset token</code>.</p>
+<p>I checked whether the reset handler let me supply a different user alongside the token. Adding <code class="inline-code" dir="ltr">username=manager</code>, <code class="inline-code" dir="ltr">user_id=&lt;manager_id&gt;</code>, <code class="inline-code" dir="ltr">email</code>, or similar fields in the form, query string, or headers still changed only the attacker&#x27;s password. Token truncation, wildcards, uppercase variants, and SQL-injection payloads returned the invalid-token page. The reset page had no hidden username field.</p>
+<p>The signed Flask session cookie decoded to <code class="inline-code" dir="ltr">{&quot;user_id&quot;:&quot;6a6c...&quot;,&quot;username&quot;:&quot;attacker&quot;}</code>. Modified cookies were rejected, and common Flask secrets and dictionary candidates did not reproduce the signature. The token itself became the interesting target.</p>
+<h2 class="mdx-heading mdx-heading-level-1" id="finding-the-token-formula"><button type="button" class="heading-copy-button" aria-label="Copy link to this section" data-anchor="finding-the-token-formula"><span class="heading-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon-link" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon-check" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg></span>Finding the token formula<span class="sr-only" role="status" aria-live="polite"></span></button></h2>
+<p>Password-reset tokens were 64 lowercase hex characters, and both the target&#x27;s and the attacker&#x27;s 64-hex user IDs were exposed. A token generated for the attacker did not match hashes of the username or user ID alone, nor common timestamp forms using whole seconds. It did match the user ID concatenated with the epoch timestamp in milliseconds:</p>
+<pre><code class="language-python">token = hashlib.sha256(f&quot;{user_id}{int(time.time() * 1000)}&quot;.encode()).hexdigest()
+</code></pre>
+<p>For example, a token from an email with timestamp <code class="inline-code" dir="ltr">1798648884</code> matched:</p>
+<pre><code class="language-python">hashlib.sha256(b&quot;6a6c623dc3e553fdf4a33ca4355932fe5f443ada92d74026995cac19469fd6be1798648884909&quot;).hexdigest()
+</code></pre>
+<p>Additional attacker tokens matched the same formula. The digest looked strong, but the only unknown input was the exact millisecond used when the token was generated.</p>
+<h2 class="mdx-heading mdx-heading-level-1" id="predicting-the-manager-token"><button type="button" class="heading-copy-button" aria-label="Copy link to this section" data-anchor="predicting-the-manager-token"><span class="heading-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon-link" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon-check" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg></span>Predicting the manager token<span class="sr-only" role="status" aria-live="polite"></span></button></h2>
+<p>The attacker mailbox gave me a way to measure that millisecond. I recorded the local time when each <code class="inline-code" dir="ltr">/forgot-password</code> response arrived, then found the exact millisecond timestamp that reproduced the token in the attacker mailbox. Across three sequential requests, the difference between local response receipt and the token&#x27;s epoch timestamp was <code class="inline-code" dir="ltr">0.318 s</code>, <code class="inline-code" dir="ltr">0.138 s</code>, and <code class="inline-code" dir="ltr">0.856 s</code>; the median was <code class="inline-code" dir="ltr">0.318 s</code>.</p>
+<p>I then sent a reset request for <code class="inline-code" dir="ltr">manager</code>:</p>
+<pre><code class="language-http">POST /forgot-password HTTP/1.1
+Host: bfe38dd66cce.pwnbox-lab.com
+Content-Type: application/x-www-form-urlencoded
+
+username=manager
+</code></pre>
+<p>The request was sent at local epoch <code class="inline-code" dir="ltr">1798648963.744</code> and the response arrived at <code class="inline-code" dir="ltr">1798648965.599</code>. Subtracting the median response offset gave an estimated token millisecond of <code class="inline-code" dir="ltr">1798648965281</code>.</p>
+<p>For each candidate millisecond around that estimate, I computed:</p>
+<pre><code class="language-python">candidate = hashlib.sha256(f&quot;{manager_user_id}{candidate_ms}&quot;.encode()).hexdigest()
+</code></pre>
+<p>and requested:</p>
+<pre><code class="language-http">GET /reset-password/&lt;candidate&gt; HTTP/1.1
+Host: bfe38dd66cce.pwnbox-lab.com
+</code></pre>
+<p>A valid token returned the reset form and did not contain <code class="inline-code" dir="ltr">Invalid or expired reset token</code>. After expanding the search to a ±250 ms window, millisecond <code class="inline-code" dir="ltr">1798648965457</code> returned the valid form.</p>
+<h2 class="mdx-heading mdx-heading-level-1" id="taking-over-the-manager-account"><button type="button" class="heading-copy-button" aria-label="Copy link to this section" data-anchor="taking-over-the-manager-account"><span class="heading-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon-link" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon-check" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg></span>Taking over the manager account<span class="sr-only" role="status" aria-live="polite"></span></button></h2>
+<p>I submitted a new password for the manager account using the recovered token:</p>
+<pre><code class="language-http">POST /reset-password/&lt;manager_token&gt; HTTP/1.1
+Host: bfe38dd66cce.pwnbox-lab.com
+Content-Type: application/x-www-form-urlencoded
+
+password=&lt;new-password&gt;&amp;confirm_password=&lt;new-password&gt;
+</code></pre>
+<p>The response confirmed <code class="inline-code" dir="ltr">Your password has been reset. You can now sign in with your new password.</code> Logging in as <code class="inline-code" dir="ltr">manager</code> at <code class="inline-code" dir="ltr">POST /login</code> returned <code class="inline-code" dir="ltr">302 /</code> and set a valid session cookie. <code class="inline-code" dir="ltr">GET /profile</code> now showed <code class="inline-code" dir="ltr">Signed in as manager</code> and the manager&#x27;s user ID.</p>
+<p>The profile page itself did not contain the flag. <code class="inline-code" dir="ltr">GET /api/email/manager</code> with the manager session returned the manager&#x27;s simulated inbox. It contained a confidential message:</p>
+<pre><code class="language-text">subject: CONFIDENTIAL — Master Recovery Key
+content: Per board policy, the master recovery key for the Gourmet Delights console is pwnbox{&lt;redacted&gt;}. Do not forward this message.
+</code></pre>
+<p>That message held the flag.</p>
+<h2 class="mdx-heading mdx-heading-level-1" id="impact"><button type="button" class="heading-copy-button" aria-label="Copy link to this section" data-anchor="impact"><span class="heading-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon-link" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon-check" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg></span>Impact<span class="sr-only" role="status" aria-live="polite"></span></button></h2>
+<p>An unauthenticated attacker can read the privileged manager&#x27;s user ID from the public post API, predict the password-reset token from that public ID and the approximate server time, reset the manager&#x27;s password, and log in as the manager. In this lab the manager&#x27;s confidential inbox contained the master recovery key flag; in a real application the same chain could expose any password-reset-protected account.</p>
+<p>The forgot-password endpoint also exposed account existence through different response bodies and timings, and unused reset tokens stayed valid across subsequent reset requests.</p>
+<h2 class="mdx-heading mdx-heading-level-1" id="root-cause"><button type="button" class="heading-copy-button" aria-label="Copy link to this section" data-anchor="root-cause"><span class="heading-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon-link" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon-check" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg></span>Root cause<span class="sr-only" role="status" aria-live="polite"></span></button></h2>
+<p>The password-reset token was generated as <code class="inline-code" dir="ltr">SHA-256(user_id + int(time.time() * 1000))</code> instead of from a cryptographically secure random source. The <code class="inline-code" dir="ltr">user_id</code> was public in <code class="inline-code" dir="ltr">/api/posts</code>, and the only non-public input was the current millisecond timestamp, which could be calibrated from the attacker&#x27;s own visible reset tokens and guessed within a narrow window. The reset flow also lacked rate limiting and left old unused tokens valid.</p>
+<h2 class="mdx-heading mdx-heading-level-1" id="remediation"><button type="button" class="heading-copy-button" aria-label="Copy link to this section" data-anchor="remediation"><span class="heading-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon-link" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon-check" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg></span>Remediation<span class="sr-only" role="status" aria-live="polite"></span></button></h2>
+<ul><li>Generate reset tokens with a CSPRNG such as <code class="inline-code" dir="ltr">secrets.token_urlsafe(32)</code> or <code class="inline-code" dir="ltr">secrets.token_hex(32)</code>; never derive them from public identifiers or timestamps.</li><li>Store only a hash of the reset token, bind it to one user, enforce a short expiry and single-use consumption, and invalidate all previous tokens when a new one is issued or the password changes.</li><li>Rate-limit and monitor forgot-password and reset-password requests, and return uniform responses/timings for known and unknown accounts.</li><li>Avoid unnecessary exposure of internal user identifiers and require additional verification for sensitive accounts.</li></ul>
+<h2 class="mdx-heading mdx-heading-level-1" id="conclusion"><button type="button" class="heading-copy-button" aria-label="Copy link to this section" data-anchor="conclusion"><span class="heading-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon-link" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon-check" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg></span>Conclusion<span class="sr-only" role="status" aria-live="polite"></span></button></h2>
+<p>Gourmet Delights exposed every user&#x27;s SHA-256-like <code class="inline-code" dir="ltr">user_id</code> and derived password-reset tokens from that ID plus the current epoch millisecond. Tokens from my own reset emails confirmed the formula, and timing calibration narrowed the manager&#x27;s token to a few hundred milliseconds. The guessed token reset the manager password, and the authenticated mailbox contained the flag.</p>
+<pre><code class="language-text">GET /api/posts
+  └─ manager post id=1 → author_id=037099bf...
+GET /profile (attacker session)
+  └─ hidden user-id=6a6c623d...
+POST /forgot-password username=attacker
+  └─ GET /api/email/attacker → token
+sha256(user_id + str(epoch_ms)) == token
+  └─ formula discovered
+POST /forgot-password username=manager
+  └─ estimate epoch_ms from response timing
+candidate_ms window → GET /reset-password/&lt;sha256(manager_uid + str(ms))&gt;
+  └─ valid token found at ms 1798648965457
+POST /reset-password/&lt;token&gt; → POST /login username=manager → session
+GET /api/email/manager
+  └─ CONFIDENTIAL message → pwnbox{&lt;redacted&gt;}
+</code></pre>
+</div>
+</article>
+</div>
+<div class="back-wrap"><a class="back-link" href="../"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="back-icon" aria-hidden="true"><path d="m12 19-7-7 7-7"></path><path d="M19 12H5"></path></svg> ctf-writeups</a></div>
+</div>
+</div>
+</div>
+</main>
+<script src="../../assets/vendor/highlight.min.js" defer></script>
+<script src="../../assets/vendor/hljs-http.min.js" defer></script>
+<script src="../../assets/site.js" defer></script>
+</body>
+</html>
