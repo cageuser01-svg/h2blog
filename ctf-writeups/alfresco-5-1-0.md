@@ -1,6 +1,7 @@
 ---
 title: "OneVault: leaking Alfresco 5.1.0 through an unauthenticated Solr API"
 date: 2026-12-29
+source: "https://pwnbox.io/challenges/onevault"
 description: "A PwnBox lab on Alfresco Community 5.1.0 where an exposed Solr tracking API leaked metadata and document text without authentication, and a shared starter password finished the job."
 tags: [alfresco, solr, idor, ctf, pwnbox]
 ---
