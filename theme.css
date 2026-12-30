@@ -1133,6 +1133,22 @@ body:has([data-home-page]) {
   line-height: 1.5rem;
 }
 
+.article-source {
+  display: inline-block;
+  margin-top: 0.35rem;
+  color: var(--color-secondary-text);
+  font-size: 0.8125rem;
+  line-height: 1.4;
+  text-decoration: underline;
+  text-decoration-color: var(--color-link-underline);
+  text-underline-offset: 3px;
+  transition: color 0.2s var(--ease-standard);
+}
+
+.article-source:hover {
+  color: var(--color-primary);
+}
+
 .article-prose {
   max-width: none;
   letter-spacing: normal;

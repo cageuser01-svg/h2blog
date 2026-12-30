@@ -470,6 +470,7 @@ class Post:
     headings: list[tuple[int, str, str]] = field(default_factory=list)
     excerpt: str = ""
     words: int = 0
+    source: str = ""
 
 
 def section_by_key(key: str) -> Section:
@@ -536,6 +537,7 @@ def load_section_posts(section: Section) -> list[Post]:
                 headings=headings,
                 excerpt=excerpt_from(body),
                 words=words,
+                source=str(meta.get("source") or "").strip(),
             )
         )
     posts.sort(key=lambda p: (p.date, p.title.lower()), reverse=True)
@@ -844,6 +846,16 @@ def build_article(section: Section, post: Post) -> str:
     hljs_src = esc(rel_href(page_rel, "assets/vendor/highlight.min.js"))
     hljs_http_src = esc(rel_href(page_rel, "assets/vendor/hljs-http.min.js"))
     site_js = esc(rel_href(page_rel, "assets/site.js"))
+    source_html = ""
+    if post.source:
+        safe_source = safe_url(post.source)
+        if safe_source:
+            parsed_source = urlparse(safe_source)
+            source_label = (parsed_source.netloc + parsed_source.path).rstrip("/") or safe_source
+            source_html = (
+                f'<a class="article-source" href="{esc(safe_source)}" target="_blank" '
+                f'rel="noopener noreferrer">Source: {esc(source_label)}</a>'
+            )
     return head + f"""<div class="reading-progress" aria-hidden="true"><div class="reading-progress-bar"></div></div>
 <main class="site-main">
 <div class="article-outer">
@@ -854,6 +866,7 @@ def build_article(section: Section, post: Post) -> str:
 <header class="article-header">
 <h1 class="article-title">{esc(post.title)}</h1>
 <time class="article-date" datetime="{esc(post.date)}">{esc(human_date(post.date))}</time>
+{source_html}
 </header>
 <div class="article-prose">
 {post.body_html}

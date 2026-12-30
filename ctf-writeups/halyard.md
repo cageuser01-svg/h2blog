@@ -1,6 +1,7 @@
 ---
 title: "Halyard: unauthenticated reporting statement IDOR in a ship-chartering console"
 date: 2026-12-28
+source: "https://pwnbox.io/challenges/halyard"
 description: "A PwnBox lab on Halyard's AngularJS chartering console where an unlinked bundle exposed an unauthenticated reporting endpoint and a sequential charter-reference IDOR."
 tags: [halyard, angularjs, idor, ctf, pwnbox]
 ---
