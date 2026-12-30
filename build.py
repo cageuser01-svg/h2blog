@@ -36,6 +36,7 @@ SITE: dict[str, str] = {
     "email": "cageuser01@gmail.com",
     "github": "https://github.com/cageuser01-svg",
     "x": "https://x.com/l1unter",
+    "monster": "https://www.monsterenergy.com/",
     "url": "https://cageuser01-svg.github.io/h2blog",
     "description": "Hamid Reza Anami (H2) — security researcher.",
 }
@@ -650,7 +651,13 @@ def social_links_html(page_rel: str) -> str:
         f'href="mailto:{esc(SITE["email"])}">'
         f'{logo_reveal(page_rel, "Email", "assets/logos/gmail.svg", "#ffffff", ["#EA4335", "#4285F4", "#FBBC04", "#34A853"])}</a>'
     )
-    return github + x + email
+    monster = (
+        f'<a target="_blank" rel="noopener noreferrer" aria-label="Monster Energy" '
+        f'data-tooltip="Monster" class="logo-interaction social-logo-link" '
+        f'href="{esc(SITE["monster"])}">'
+        f'{logo_reveal(page_rel, "Monster", "assets/logos/monster.svg", "#9DFF1F")}</a>'
+    )
+    return github + x + email + monster
 
 
 def back_link_html(page_rel: str, target_dir_rel: str, label: str) -> str:
