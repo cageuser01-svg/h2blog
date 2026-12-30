@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Can You See Me?: bypassing an admin OTP with __proto__</title>
+<meta name="description" content="A PwnBox broken-authentication lab where the admin OTP lookup used a plain JavaScript object, so submitting the inherited __proto__ property skipped the four-digit code entirely.">
+<meta name="author" content="Hamid Reza Anami">
+<meta name="application-name" content="H2">
+<meta name="robots" content="index, follow">
+<meta name="format-detection" content="telephone=no, address=no, email=no">
+<meta property="og:title" content="Can You See Me?: bypassing an admin OTP with __proto__">
+<meta property="og:description" content="A PwnBox broken-authentication lab where the admin OTP lookup used a plain JavaScript object, so submitting the inherited __proto__ property skipped the four-digit code entirely.">
+<meta property="og:url" content="https://cageuser01-svg.github.io/h2blog/ctf-writeups/can-you-see-me/">
+<meta property="og:site_name" content="H2">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:creator" content="@l1unter">
+<meta name="twitter:title" content="Can You See Me?: bypassing an admin OTP with __proto__">
+<meta name="twitter:description" content="A PwnBox broken-authentication lab where the admin OTP lookup used a plain JavaScript object, so submitting the inherited __proto__ property skipped the four-digit code entirely.">
+<link rel="canonical" href="https://cageuser01-svg.github.io/h2blog/ctf-writeups/can-you-see-me/">
+<link rel="icon" href="../../assets/favicon.svg" type="image/svg+xml">
+<link rel="preload" href="../../assets/fonts/InterVariable.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="../../theme.css">
+</head>
+<body>
+<div class="reading-progress" aria-hidden="true"><div class="reading-progress-bar"></div></div>
+<main class="site-main">
+<div class="article-outer">
+<div class="article-shell">
+<div data-article-page="true" class="article-page-wrap">
+<div class="page-fade-in">
+<article class="article-page article-page-flat">
+<header class="article-header">
+<h1 class="article-title">Can You See Me?: bypassing an admin OTP with __proto__</h1>
+<time class="article-date" datetime="2026-12-31">December 31, 2026</time>
+<a class="article-source" href="https://pwnbox.io/challenges/can-you-see-me" target="_blank" rel="noopener noreferrer">Source: pwnbox.io/challenges/can-you-see-me</a>
+</header>
+<div class="article-prose">
+<p>Can You See Me? was a PwnBox authentication and recon lab: a small social network called <strong>Breeze</strong> where users share posts and report each other. The goal was to reach the supervisor&#x27;s <code class="inline-code" dir="ltr">/admin/panel</code> and recover the flag. The hint pointed straight at the gate: bypass the OTP.</p>
+<p><strong>Result:</strong> <code class="inline-code" dir="ltr">/login</code> leaked the <code class="inline-code" dir="ltr">normal_user</code> credentials in an HTML comment, and <code class="inline-code" dir="ltr">/api/users/search?q=</code> listed all users, including <code class="inline-code" dir="ltr">supervisor</code>. The admin portal only asked for the supervisor username, then issued a four-digit OTP. A full <code class="inline-code" dir="ltr">0000</code>–<code class="inline-code" dir="ltr">9999</code> brute-force sweep on one pending session failed, but a <code class="inline-code" dir="ltr">500</code> stack trace showed the handler ran <code class="inline-code" dir="ltr">String(req.body.otp)</code>. Submitting <code class="inline-code" dir="ltr">otp=__proto__</code> on a pending supervisor session redirected straight to <code class="inline-code" dir="ltr">/admin/panel</code> and returned the flag <code class="inline-code" dir="ltr">pwnbox{&lt;redacted&gt;}</code>. The OTP lookup was a plain JavaScript object, so inherited <code class="inline-code" dir="ltr">Object.prototype</code> properties passed the truthiness/existence check.</p>
+<h2 class="mdx-heading mdx-heading-level-1" id="mapping-breeze-and-the-admin-portal"><button type="button" class="heading-copy-button" aria-label="Copy link to this section" data-anchor="mapping-breeze-and-the-admin-portal"><span class="heading-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon-link" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon-check" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg></span>Mapping Breeze and the admin portal<span class="sr-only" role="status" aria-live="polite"></span></button></h2>
+<p><code class="inline-code" dir="ltr">GET /login</code> returned a clean sign-in page with a source comment left in production:</p>
+<pre><code class="language-html">&lt;!-- default credentials: username: normal_user | password: qwerty --&gt;
+</code></pre>
+<p>Logging in as <code class="inline-code" dir="ltr">normal_user</code> / <code class="inline-code" dir="ltr">qwerty</code> returned <code class="inline-code" dir="ltr">302 /feed</code> and an <code class="inline-code" dir="ltr">HttpOnly</code> <code class="inline-code" dir="ltr">connect.sid</code> session cookie. The feed was server-rendered HTML with eight posts and an inline script that called two endpoints:</p>
+<ul><li><code class="inline-code" dir="ltr">GET /api/users/search?q=&lt;query&gt;</code> — user search for the report dialog;</li><li><code class="inline-code" dir="ltr">POST /report</code> — report a post with <code class="inline-code" dir="ltr">{ postId, reportedUser, reason }</code>.</li></ul>
+<p>The search endpoint did not require authentication. An empty query returned all 11 users, including two accounts that had no posts:</p>
+<pre><code class="language-json">[
+  { &quot;username&quot;: &quot;supervisor&quot;, &quot;displayName&quot;: &quot;System Supervisor&quot; },
+  { &quot;username&quot;: &quot;normal_user&quot;, &quot;displayName&quot;: &quot;Normal User&quot; },
+  &quot;...&quot;,
+  { &quot;username&quot;: &quot;iris_tang&quot;, &quot;displayName&quot;: &quot;Iris Tang&quot; }
+]
+</code></pre>
+<p><code class="inline-code" dir="ltr">GET /robots.txt</code> ended with <code class="inline-code" dir="ltr">User-agent: * / Disallow: /admin</code>, revealing the unlinked admin area. <code class="inline-code" dir="ltr">OPTIONS</code> route enumeration mapped the complete flow:</p>
+<ul><li><code class="inline-code" dir="ltr">GET /admin</code> — admin username form;</li><li><code class="inline-code" dir="ltr">POST /admin/login</code> — accepts a username;</li><li><code class="inline-code" dir="ltr">GET /admin/otp</code> — OTP entry form;</li><li><code class="inline-code" dir="ltr">POST /admin/verify</code> — verifies the OTP;</li><li><code class="inline-code" dir="ltr">GET /admin/panel</code> — protected admin panel with the flag.</li></ul>
+<p>Submitting <code class="inline-code" dir="ltr">username=supervisor</code> to <code class="inline-code" dir="ltr">/admin/login</code> returned <code class="inline-code" dir="ltr">302 /admin/otp</code> and set up a pending supervisor session. Other usernames returned the same form with <code class="inline-code" dir="ltr">Access restricted. Authorised personnel only.</code></p>
+<h2 class="mdx-heading mdx-heading-level-1" id="the-otp-gate"><button type="button" class="heading-copy-button" aria-label="Copy link to this section" data-anchor="the-otp-gate"><span class="heading-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon-link" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon-check" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg></span>The OTP gate<span class="sr-only" role="status" aria-live="polite"></span></button></h2>
+<p><code class="inline-code" dir="ltr">GET /admin/otp</code> rendered a form with a single <code class="inline-code" dir="ltr">otp</code> field capped at four digits, with client-side filtering to digits only and a note that the code was dispatched to the registered supervisor channel. The page was identical across sessions and contained no code, hidden field, or token leak.</p>
+<p>A few probes established how <code class="inline-code" dir="ltr">/admin/verify</code> worked:</p>
+<ul><li>A fresh session posting to <code class="inline-code" dir="ltr">/admin/verify</code> redirected to <code class="inline-code" dir="ltr">/admin</code>.</li><li>A pending session with a wrong code returned <code class="inline-code" dir="ltr">200</code> with <code class="inline-code" dir="ltr">Invalid or expired OTP.</code></li><li>Malformed <code class="inline-code" dir="ltr">otp[toString]=x</code> returned a <code class="inline-code" dir="ltr">500</code> stack trace:</li></ul>
+<pre><code class="language-text">TypeError: Cannot convert object to primitive value
+    at /app/app.js:230:27
+</code></pre>
+<p>That line showed the handler called <code class="inline-code" dir="ltr">String(req.body.otp)</code> before checking it. A malformed search query (<code class="inline-code" dir="ltr">/api/users/search?q[toString]=x</code>) similarly leaked <code class="inline-code" dir="ltr">/app/app.js:193:29</code> inside <code class="inline-code" dir="ltr">String.includes</code>, confirming the app is a small Express server with in-memory data.</p>
+<p>Since the UI advertised a four-digit numeric code and there was no visible attempt counter or application-level lockout, I ran a paced sweep of all 10,000 padded values (<code class="inline-code" dir="ltr">0000</code>–<code class="inline-code" dir="ltr">9999</code>) on a single pending session. Every response was <code class="inline-code" dir="ltr">200 Invalid or expired OTP.</code> The code was not a static four-digit value.</p>
+<h2 class="mdx-heading mdx-heading-level-1" id="the-bypass"><button type="button" class="heading-copy-button" aria-label="Copy link to this section" data-anchor="the-bypass"><span class="heading-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon-link" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon-check" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg></span>The bypass<span class="sr-only" role="status" aria-live="polite"></span></button></h2>
+<p>The <code class="inline-code" dir="ltr">String(req.body.otp)</code> trace was the clue. If the server stored generated codes in a plain JavaScript object and checked membership by truthiness or <code class="inline-code" dir="ltr">in</code> — for example <code class="inline-code" dir="ltr">if (otpStore[otp])</code> — then inherited properties from <code class="inline-code" dir="ltr">Object.prototype</code> would look like valid entries. <code class="inline-code" dir="ltr">otpStore[&quot;__proto__&quot;]</code> resolves to <code class="inline-code" dir="ltr">Object.prototype</code>, which is truthy.</p>
+<p>With a pending supervisor session (<code class="inline-code" dir="ltr">POST /admin/login username=supervisor</code> followed by <code class="inline-code" dir="ltr">GET /admin/otp</code>), I submitted:</p>
+<pre><code class="language-http">POST /admin/verify HTTP/1.1
+Host: &lt;instance&gt;.pwnbox-lab.com
+Content-Type: application/x-www-form-urlencoded
+Cookie: connect.sid=&lt;pending-supervisor-session&gt;
+
+otp=__proto__
+</code></pre>
+<p>The response was <code class="inline-code" dir="ltr">302 /admin/panel</code>. Requesting <code class="inline-code" dir="ltr">/admin/panel</code> with the same cookie returned <code class="inline-code" dir="ltr">200</code>:</p>
+<pre><code class="language-html">&lt;div class=&quot;flag-text&quot;&gt;pwnbox{&lt;redacted&gt;}&lt;/div&gt;
+</code></pre>
+<p>Fresh pending sessions also accepted <code class="inline-code" dir="ltr">constructor</code>, <code class="inline-code" dir="ltr">toString</code>, <code class="inline-code" dir="ltr">valueOf</code>, and <code class="inline-code" dir="ltr">hasOwnProperty</code> as OTP values, each returning <code class="inline-code" dir="ltr">302 /admin/panel</code>. Every tested inherited property on <code class="inline-code" dir="ltr">Object.prototype</code> passed the check.</p>
+<h2 class="mdx-heading mdx-heading-level-1" id="why-it-worked"><button type="button" class="heading-copy-button" aria-label="Copy link to this section" data-anchor="why-it-worked"><span class="heading-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon-link" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon-check" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg></span>Why it worked<span class="sr-only" role="status" aria-live="polite"></span></button></h2>
+<p>The OTP verification treated the submitted code as a key on a plain JavaScript object:</p>
+<pre><code class="language-javascript">const otpStore = {}; // generated codes / validated OTPs
+// ...
+if (otpStore[String(req.body.otp)]) {
+  // treat as verified
+}
+</code></pre>
+<p>Plain objects inherit from <code class="inline-code" dir="ltr">Object.prototype</code>. Looking up any inherited property name returns a truthy value instead of <code class="inline-code" dir="ltr">undefined</code>:</p>
+<ul><li><code class="inline-code" dir="ltr">otpStore[&quot;__proto__&quot;] === Object.prototype</code> → truthy;</li><li><code class="inline-code" dir="ltr">&quot;__proto__&quot; in otpStore</code> → <code class="inline-code" dir="ltr">true</code>;</li><li><code class="inline-code" dir="ltr">otpStore[&quot;constructor&quot;]</code> → <code class="inline-code" dir="ltr">Object</code> (truthy);</li><li><code class="inline-code" dir="ltr">otpStore[&quot;toString&quot;]</code>, <code class="inline-code" dir="ltr">valueOf</code>, <code class="inline-code" dir="ltr">hasOwnProperty</code> → inherited functions (truthy).</li></ul>
+<p>Because the check only tested whether the lookup was truthy (or whether the key existed via <code class="inline-code" dir="ltr">in</code>), it never compared the submitted value against the real generated four-digit code. Sending an object (<code class="inline-code" dir="ltr">otp[toString]=x</code>) made <code class="inline-code" dir="ltr">String(req.body.otp)</code> throw before the lookup, which produced the <code class="inline-code" dir="ltr">500</code> that pointed at the coercion step.</p>
+<h2 class="mdx-heading mdx-heading-level-1" id="impact"><button type="button" class="heading-copy-button" aria-label="Copy link to this section" data-anchor="impact"><span class="heading-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon-link" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon-check" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg></span>Impact<span class="sr-only" role="status" aria-live="polite"></span></button></h2>
+<p>An unauthenticated attacker can enumerate users through the public search endpoint, find the hidden <code class="inline-code" dir="ltr">supervisor</code> account and the <code class="inline-code" dir="ltr">/admin</code> portal through <code class="inline-code" dir="ltr">robots.txt</code>, open a pending supervisor session with only the username, and bypass the OTP gate entirely by submitting <code class="inline-code" dir="ltr">otp=__proto__</code>. Access to <code class="inline-code" dir="ltr">/admin/panel</code> exposes the challenge flag; in a real application the same check would grant supervisor access without ever receiving the out-of-band code.</p>
+<h2 class="mdx-heading mdx-heading-level-1" id="root-cause"><button type="button" class="heading-copy-button" aria-label="Copy link to this section" data-anchor="root-cause"><span class="heading-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon-link" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon-check" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg></span>Root cause<span class="sr-only" role="status" aria-live="polite"></span></button></h2>
+<p>The OTP verification handler used attacker-controlled input as a dynamic property key on a plain object and checked validity by truthiness or property existence. It did not validate that the OTP was a four-digit numeric string before the lookup, and it did not use an own-property check or a prototype-free map. As a result, inherited <code class="inline-code" dir="ltr">Object.prototype</code> properties were treated as valid OTP entries.</p>
+<h2 class="mdx-heading mdx-heading-level-1" id="remediation"><button type="button" class="heading-copy-button" aria-label="Copy link to this section" data-anchor="remediation"><span class="heading-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon-link" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon-check" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg></span>Remediation<span class="sr-only" role="status" aria-live="polite"></span></button></h2>
+<ul><li>Validate the OTP as a strict four-digit string (<code class="inline-code" dir="ltr">/^\d{4}$/</code>) before any lookup and reject non-string/object inputs.</li><li>Store OTPs in a <code class="inline-code" dir="ltr">Map</code> or an <code class="inline-code" dir="ltr">Object.create(null)</code> dictionary, and use <code class="inline-code" dir="ltr">Object.hasOwn(store, otp)</code> before reading.</li><li>Compare the submitted code against the exact server-generated code (constant-time), bound to the pending session and account, with single-use consumption, short expiry, and rate limiting.</li><li>Avoid exposing default credentials in HTML comments, and restrict user-directory endpoints to authenticated, authorized callers.</li></ul>
+<h2 class="mdx-heading mdx-heading-level-1" id="conclusion"><button type="button" class="heading-copy-button" aria-label="Copy link to this section" data-anchor="conclusion"><span class="heading-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon-link" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon-check" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg></span>Conclusion<span class="sr-only" role="status" aria-live="polite"></span></button></h2>
+<p>Breeze&#x27;s admin portal protected the panel with a username-only first step and a four-digit OTP. The whole numeric keyspace was rejected, but the OTP check used a plain object lookup, so the inherited property name <code class="inline-code" dir="ltr">__proto__</code> resolved to the truthy <code class="inline-code" dir="ltr">Object.prototype</code> and passed validation. One form field later, <code class="inline-code" dir="ltr">/admin/panel</code> handed over the flag.</p>
+<pre><code class="language-text">GET /login → comment: normal_user / qwerty
+GET /api/users/search?q= → supervisor (System Supervisor)
+GET /robots.txt → Disallow: /admin
+POST /admin/login username=supervisor → 302 /admin/otp
+GET /admin/otp → 4-digit OTP form (pending session)
+POST /admin/verify otp=__proto__
+  └─ otpStore[&quot;__proto__&quot;] → Object.prototype (truthy) → 302 /admin/panel
+GET /admin/panel → pwnbox{&lt;redacted&gt;}
+</code></pre>
+</div>
+</article>
+</div>
+<div class="back-wrap"><a class="back-link" href="../"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="back-icon" aria-hidden="true"><path d="m12 19-7-7 7-7"></path><path d="M19 12H5"></path></svg> ctf-writeups</a></div>
+</div>
+</div>
+</div>
+</main>
+<script src="../../assets/vendor/highlight.min.js" defer></script>
+<script src="../../assets/vendor/hljs-http.min.js" defer></script>
+<script src="../../assets/site.js" defer></script>
+</body>
+</html>
